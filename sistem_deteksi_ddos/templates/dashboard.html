@@ -52,28 +52,11 @@
   {% endfor %}
 </div>
 
-<div class="row cols-2 gap-top">
+<div class="row gap-top">
   <div class="panel">
     <div class="ptitle-row"><h2 class="rowflex">Recall terhadap FPR {% call qtip('Membaca grafik ini') %}Makin ketat batas alarm palsu (FPR),
       makin banyak serangan yang lolos. Titik menunjukkan ambang FPR 5% dan 1%; arahkan kursor ke titik untuk melihat angkanya.{% endcall %}</h2></div>
     <div class="chartbox">{{ curve|safe }}</div>
-  </div>
-  <div class="panel">
-    <div class="ptitle-row"><h2 class="rowflex">Recall per jenis serangan {% call qtip('Membaca tabel ini', right=true) %}Porsi serangan tiap jenis yang tertangkap.
-      Jenis dengan sampel uji di bawah {{ min_n }} aliran ditampilkan, tetapi tidak dijadikan kesimpulan.{% endcall %}</h2></div>
-    {% for f in fprs %}
-    <table class="tbl roomy fprset" data-fpr="{{ f }}" {{ '' if f == utama else 'hidden' }}>
-      <thead><tr><th>Jenis</th><th class="num">Uji</th>{% for a in algos %}<th class="num">{{ a }}</th>{% endfor %}</tr></thead>
-      <tbody>
-      {% for t in types[f] %}
-      <tr class="{{ '' if t.cukup else 'muted' }}"><td>{{ t.jenis }}{% if not t.cukup %} <small>(&lt; {{ min_n }})</small>{% endif %}</td><td class="num">{{ t.n|fmt }}</td>
-        {% for a in algos %}{% set rv = t.vals[a] %}<td class="num">{% if rv is not none %}{{ rv|pctc(2) }}{% else %}&ndash;{% endif %}</td>{% endfor %}</tr>
-      {% endfor %}
-      <tr class="sumrow"><td><b>Macro recall</b></td><td></td>
-        {% for a in algos %}{% set mv = macro[f][a] %}<td class="num"><b>{% if mv is not none %}{{ mv|pctc(2) }}{% else %}&mdash;{% endif %}</b></td>{% endfor %}</tr>
-      </tbody>
-    </table>
-    {% endfor %}
   </div>
 </div>
 

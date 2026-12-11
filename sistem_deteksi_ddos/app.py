@@ -990,14 +990,6 @@ def dashboard():
     kom = {f: baris_komparasi({a: met(a, f) for a in algos}, waktu, algos) for f in fprs}
     cms = {f: [{"algo": a, "name": ALGO_NAME[a], "color": ALGO_COLOR[a], "m": met(a, f),
                 "cm": cm_view(np.asarray(al[a]["by_fpr"][str(f)]["cm"]), ALGO_NAME[a])} for a in algos] for f in fprs}
-    types = {}
-    for f in fprs:
-        allt = {}
-        for a in algos:
-            for jenis, n, rcl in al[a]["by_fpr"][str(f)].get("per") or []:
-                allt.setdefault(jenis, {"n": int(n), "vals": {}})["vals"][a] = float(rcl)
-        types[f] = [{"jenis": j, "n": v["n"], "vals": {a: v["vals"].get(a) for a in algos}, "cukup": v["n"] >= core.MIN_TYPE_N}
-                    for j, v in sorted(allt.items(), key=lambda kv: -kv[1]["n"])]
     series = []
     for a in algos:
         ops = [(met(a, f).get("FPR"), met(a, f).get("Recall"), f"{a} @{pctc(f, 0)}", f < 0.03) for f in fprs
@@ -1012,11 +1004,10 @@ def dashboard():
     cepat = min(algos, key=lambda a: waktu[a])
     kali = max(waktu.values()) / (waktu[cepat] or 1)
     ctx = {"nav": "dashboard", "ada": True, "rec": rec, "algos": algos, "fprs": fprs, "utama": utama, "kom": kom,
-           "cms": cms, "types": types, "curve": curve_svg(series), "lc": lc, "info": penelitian(),
+           "cms": cms, "curve": curve_svg(series), "lc": lc, "info": penelitian(),
            "keys": " + ".join(al[a]["key"] for a in algos), "acuan": min(al[a].get("n_train") or 0 for a in algos),
            "seed": al[algos[0]].get("seed"), "akurat": akurat, "cepat": cepat, "kali": kali,
-           "sizes": {a: mbsize(al[a].get("size") or 0) for a in algos}, "min_n": core.MIN_TYPE_N,
-           "macro": {f: {a: met(a, f).get("Macro_Recall_Mayor") for a in algos} for f in fprs}}
+           "sizes": {a: mbsize(al[a].get("size") or 0) for a in algos}}
     return render_template("dashboard.html", **ctx)
 
 
