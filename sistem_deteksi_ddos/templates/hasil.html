@@ -1,0 +1,191 @@
+{% extends "base.html" %}{% from "_icons.html" import ic %}{% from "_widgets.html" import confusion, komparasi, qtip, arti_metrik with context %}
+{% block pagetitle %}Hasil deteksi — Deteksi DDoS{% endblock %}
+{% block title %}Hasil deteksi{% endblock %}
+{% block sub %}{% if ada %}Hasil berkas terbaru: {{ fname }} &middot; {{ keys }} &middot; FPR {{ shown|pctc(0) }}{% else %}Hasil dari berkas yang terakhir diunggah di halaman Deteksi.{% endif %}{% endblock %}
+{% block content %}
+
+{% if not ada %}
+<div class="panel"><div class="empty">{{ ic('detect') }}Belum ada hasil deteksi.<br>
+  Jalankan pengujian di halaman Deteksi, atau buka hasil lama di Riwayat.
+  <div class="mt-2"><a class="btn btn-primary btn-sm" href="{{ url_for('uji') }}">{{ ic('play') }} Ke Deteksi</a>
+  <a class="btn btn-outline btn-sm" href="{{ url_for('riwayat') }}">{{ ic('clock') }} Lihat Riwayat</a></div></div></div>
+{% else %}
+
+{% for p in peringatan %}<div class="alert warning">{{ ic('info') }}<div>{{ p }}</div></div>{% endfor %}
+
+<div class="stats k4 hh">
+  <div class="stat time"><span class="ibox">{{ ic('database') }}</span><div><div class="l">Total aliran</div>
+    <div class="v">{{ n|fmt }}</div><div class="cap">{% if sampled %}sampel dari {{ n_file|fmt }}{% else %}{{ fname }}{% endif %}</div></div></div>
+  <div class="stat red"><span class="ibox">{{ ic('alert') }}</span><div><div class="l">Terdeteksi serangan</div>
+    {% for a in algos %}<div class="v2"><span class="{{ a|lower }}-c">{{ a }}</span> {{ pred_n[a]|fmt }}</div>{% endfor %}
+    <div class="cap">{% if lc %}sebenarnya {{ lc.serangan|fmt }} serangan{% else %}tanpa kolom Label{% endif %}</div></div></div>
+  <div class="stat green"><span class="ibox">{{ ic('shield') }}</span><div><div class="l">Terdeteksi normal</div>
+    {% for a in algos %}<div class="v2"><span class="{{ a|lower }}-c">{{ a }}</span> {{ (n - pred_n[a])|fmt }}</div>{% endfor %}
+    <div class="cap">{% if lc %}sebenarnya {{ lc.normal|fmt }} normal{% else %}di bawah ambang{% endif %}</div></div></div>
+  <div class="stat"><span class="ibox">{{ ic('clock') }}</span><div><div class="l">Waktu prediksi</div>
+    {% for a in algos %}<div class="v2"><span class="{{ a|lower }}-c">{{ a }}</span> {{ waktu[a]|dtk }}</div>{% endfor %}
+    <div class="cap">hanya menghitung skor</div></div></div>
+</div>
+
+<div class="panel gap-top">
+  <div class="tabsbar">
+    {% for k, label in tabs %}
+    <a class="{{ 'on' if tab == k }}" href="{{ url_for('hasil', tab=k, fpr=shown) }}">{{ label }}
+      
+      {% if k == 'rincian' %}<span class="n">{{ n|fmt }}</span>{% endif %}</a>
+    {% endfor %}
+    <div class="seg" style="margin-left:auto;align-self:center">
+      {% for f in fprs %}<a class="{{ 'on' if f == shown }}" href="{{ url_for('hasil', tab=tab, fpr=f) }}">FPR {{ f|pctc(0) }}</a>{% endfor %}
+    </div>
+  </div>
+
+  {% if tab == 'ringkasan' %}
+  <div class="row" style="grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px">
+    <div>
+      <div class="ptitle-row" style="margin-bottom:2px"><h2>Sebaran keputusan</h2><span class="small muted"><span class="over">merah = serangan</span> &middot; <span class="under">hijau = normal</span></span></div>
+      {% for a in algos %}{% set s = pred_n[a] %}
+      <div class="stackrow"><div class="l"><span class="sw" style="background:{{ ALGO_COLOR[a] }}"></span>{{ ALGO_NAME[a] }}</div>
+        <div class="stack"><div class="s" style="width:{{ (100 * s / n)|round(2) }}%" title="{{ a }} · Serangan: {{ s|fmt }} aliran ({{ (s / n)|pctc(2) }})">Serangan {{ s|fmt }}</div>
+          <div class="n" title="{{ a }} · Normal: {{ (n - s)|fmt }} aliran ({{ ((n - s) / n)|pctc(2) }})">Normal {{ (n - s)|fmt }}</div></div></div>
+      {% endfor %}
+      {% if lc %}
+      <div class="stackrow"><div class="l"><span class="sw" style="background:#8a96ad"></span>Label sebenarnya</div>
+        <div class="stack"><div class="s" style="width:{{ (100 * lc.serangan / n)|round(2) }}%" title="Serangan sebenarnya: {{ lc.serangan|fmt }}">Serangan {{ lc.serangan|fmt }}</div>
+          <div class="n" title="Normal sebenarnya: {{ lc.normal|fmt }}">Normal {{ lc.normal|fmt }}</div></div></div>
+      {% endif %}
+      <div class="small muted">Arahkan kursor ke batang untuk melihat persentasenya.</div>
+    </div>
+    <div>
+      <div class="ptitle-row" style="margin-bottom:2px"><h2 class="rowflex">Metrik utama {% if has_labels %}{% call qtip('Arti metrik', right=true) %}{{ arti_metrik() }}{% endcall %}{% endif %}</h2></div>
+      {% if has_labels %}{{ komparasi(kom, algos) }}
+      {% else %}<div class="empty">{{ ic('info') }}Berkas tanpa kolom <code>Label</code>: metrik tidak dapat dihitung.</div>{% endif %}
+    </div>
+  </div>
+  {% if temuan %}
+  <div class="legend-note">{{ ic('info') }}<span><b>Kesimpulan pengujian ini:</b> {{ temuan[0] }}{% if temuan|length > 1 %} {{ temuan[1] }}{% endif %}
+    Detail ada di tab <b>Evaluasi</b>.</span></div>
+  {% endif %}
+
+  {% elif tab == 'evaluasi' %}
+  {% if not has_labels %}<div class="empty">{{ ic('info') }}Berkas tanpa kolom <code>Label</code>: evaluasi tidak tersedia.</div>
+  {% else %}
+  <div class="ptitle-row"><h2>Confusion matrix</h2><span class="small muted">arahkan kursor ke ikon <span class="qi">?</span> untuk melihat rumus</span></div>
+  <div class="row cols-2">
+    {% for c in cms %}{% set cm = c.cm.cells %}{% set m = c.m %}
+    <div>
+      <div class="sub-title rowflex" style="color:{{ c.color }};justify-content:space-between">{{ c.name }}
+        {% call qtip('Cara membaca · ' ~ c.name, right=loop.last) %}
+        <table>
+          <tr><td><b>Accuracy</b></td><td>(TP + TN) / total<br><small>{{ (cm[1][1].v + cm[0][0].v)|fmt }} / {{ c.cm.total|fmt }}</small></td><td class="r">{{ m.Accuracy|pctc(2) }}</td></tr>
+          <tr><td><b>Precision</b></td><td>TP / (TP + FP)<br><small>{{ cm[1][1].v|fmt }} / {{ (cm[1][1].v + cm[0][1].v)|fmt }}</small></td><td class="r">{{ m.Precision|pctc(2) }}</td></tr>
+          <tr><td><b>Recall</b></td><td>TP / (TP + FN)<br><small>{{ cm[1][1].v|fmt }} / {{ (cm[1][1].v + cm[1][0].v)|fmt }}</small></td><td class="r">{{ m.Recall|pctc(2) }}</td></tr>
+          <tr><td><b>F1-Score</b></td><td>2 &middot; P &middot; R / (P + R)</td><td class="r">{{ m.F1|pctc(2) }}</td></tr>
+          <tr><td><b>FPR</b></td><td>FP / (FP + TN)<br><small>{{ cm[0][1].v|fmt }} / {{ (cm[0][1].v + cm[0][0].v)|fmt }}</small></td><td class="r">{{ m.FPR|pctc(2) }}</td></tr>
+        </table>
+        <small>TP = serangan tertangkap &middot; FN = serangan lolos &middot; FP = alarm palsu &middot; TN = normal benar</small>
+        {% endcall %}</div>
+      {{ confusion(c.cm) }}
+    </div>
+    {% endfor %}
+  </div>
+  <details class="acc">
+    <summary><span class="ibox">{{ ic('star') }}</span>Metrik lengkap <span class="s">seluruh ambang, FPR aktual, ROC-AUC, PR-AUC, ukuran model</span><span class="chev"></span></summary>
+    <div class="ab">
+      <table class="tbl roomy quad">
+        <thead><tr><th>Metrik</th>{% for c in cols %}<th class="num">{{ c.label }}</th>{% endfor %}</tr></thead>
+        <tbody>
+          <tr class="grp"><td colspan="{{ cols|length + 1 }}">Metrik utama <small>sesuai rumusan masalah</small></td></tr>
+          {% for b in baris if b.utama %}<tr class="utama"><td>{{ b.label }}</td>{% for c in cols %}{% set v = c.vals[b.key] %}<td class="num">{% if v is not none %}{{ v|pctc(2) }}{% else %}&mdash;{% endif %}</td>{% endfor %}</tr>{% endfor %}
+          <tr class="utama"><td>Waktu prediksi</td>{% for c in cols %}<td class="num">{{ waktu[c.algo]|dtk }}</td>{% endfor %}</tr>
+          <tr class="grp"><td colspan="{{ cols|length + 1 }}">Metrik pelengkap</td></tr>
+          {% for b in baris if not b.utama %}<tr class="pelengkap"><td>{{ b.label }}{% if b.tetap %} <small class="muted">tidak bergantung ambang</small>{% endif %}</td>{% for c in cols %}{% set v = c.vals[b.key] %}<td class="num">{% if v is not none %}{{ v|pctc(2) }}{% else %}&mdash;{% endif %}</td>{% endfor %}</tr>{% endfor %}
+          <tr class="pelengkap"><td>Ukuran berkas model</td>{% for c in cols %}<td class="num">{{ sizes[c.algo] }}</td>{% endfor %}</tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {% endif %}
+
+  {% endif %}
+  {% if tab == 'evaluasi' %}<div style="height:26px"></div>
+  {% if not has_labels %}<div class="empty">{{ ic('info') }}Berkas tanpa kolom <code>Label</code>: recall per jenis tidak tersedia.</div>
+  {% else %}
+  <div class="ptitle-row"><h2 class="rowflex">Recall per jenis serangan
+    {% call qtip('Membaca tabel ini') %}Recall = porsi aliran serangan jenis tersebut yang berhasil ditandai Serangan.
+      Jenis dengan sampel uji di bawah {{ min_n }} aliran ditampilkan, tetapi tidak dijadikan kesimpulan dan tidak dihitung pada macro recall.{% endcall %}</h2>
+    <span class="small muted">pada ambang {{ shown|pctc(0) }}</span></div>
+  <table class="tbl roomy">
+    <thead><tr><th>Jenis serangan</th><th class="num">Jumlah uji</th>{% for a in algos %}<th class="num">Recall {{ a }}</th><th style="width:130px"></th>{% endfor %}<th></th></tr></thead>
+    <tbody>
+    {% for t in types %}
+    <tr class="{{ '' if t.cukup else 'muted' }}"><td>{{ t.jenis }}</td><td class="num">{{ t.n|fmt }}</td>
+      {% for a in algos %}{% set rv = t.vals[a] %}
+      <td class="num">{% if rv is not none %}{{ rv|pctc(2) }}{% else %}&ndash;{% endif %}</td>
+      <td><div class="mini" style="grid-template-columns:1fr;margin:0"><div class="trk"><i style="width:{{ ((rv or 0) * 100)|round(1) }}%;background:{{ ALGO_COLOR[a] }}"></i></div></div></td>{% endfor %}
+      <td class="small muted right">{{ '' if t.cukup else 'sampel < ' ~ min_n }}</td></tr>
+    {% endfor %}
+    <tr class="sumrow"><td><b>Macro recall</b></td><td></td>
+      {% for a in algos %}<td class="num"><b>{% if macro[a] is not none %}{{ macro[a]|pctc(2) }}{% else %}&mdash;{% endif %}</b></td><td></td>{% endfor %}
+      <td class="small muted right">jenis &ge; {{ min_n }} sampel</td></tr>
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% endif %}
+  {% if tab == 'rincian' %}
+  <div class="ptitle-row">
+    <div class="chiprow">
+      {% macro chip(key, label, value, tone='') -%}
+      <a class="{{ tone }} {{ 'on' if flt == key }}" href="{{ url_for('hasil', tab='rincian', f=key, m=m, fpr=shown) }}">{{ label }} {{ value|fmt }}</a>
+      {%- endmacro %}
+      {{ chip('all', 'Semua', summ.all) }}{{ chip('ddos', 'Serangan', summ.ddos, 'r') }}{{ chip('normal', 'Normal', summ.normal, 'g') }}
+      {% if has_labels %}{{ chip('salah', 'Salah deteksi', summ.salah) }}{{ chip('fp', 'Alarm palsu', summ.fp) }}{{ chip('fn', 'Lolos', summ.fn) }}{% endif %}
+    </div>
+    {% if algos|length > 1 %}
+    <form method="get" class="rowflex"><input type="hidden" name="tab" value="rincian"><input type="hidden" name="f" value="{{ flt }}"><input type="hidden" name="fpr" value="{{ shown }}">
+      <label class="small muted">Dasar filter</label>
+      <select name="m" class="select" style="width:auto" onchange="this.form.submit()">
+        {% for a in algos %}<option value="{{ a }}" {{ 'selected' if a == m }}>{{ ALGO_NAME[a] }}</option>{% endfor %}
+      </select></form>
+    {% endif %}
+  </div>
+  <table class="tbl roomy">
+    <thead><tr><th style="width:80px">No</th>{% if has_labels %}<th>Label asli</th><th>Jenis</th>{% endif %}
+      {% for a in algos %}<th>Prediksi {{ a }}</th><th class="num">Skor {{ a }} <small>(ambang {{ thr_by[a]|dec(4) }})</small></th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for row in rows %}
+    <tr>
+      <td>{{ row.no|fmt }}</td>
+      {% if has_labels %}<td><span class="pill {{ 'd' if row.actual == 'Serangan' else 'n' }}">{{ row.actual }}</span></td><td class="small muted">{{ row.orig }}</td>{% endif %}
+      {% for a in algos %}{% set pv = row.pred[a] %}<td><span class="pill {{ 'd' if pv == 'Serangan' else 'n' }} {{ 'wrong' if has_labels and pv != row.actual }}">{{ pv }}</span></td>
+        <td class="num {{ 'over' if row.score[a] > thr_by[a] else 'under' }}">{{ row.score[a]|dec(4) }}</td>{% endfor %}
+    </tr>
+    {% endfor %}
+    {% if not rows %}<tr><td colspan="9" class="center muted" style="height:60px">Tidak ada data untuk filter ini.</td></tr>{% endif %}
+    </tbody>
+  </table>
+  <div class="pager">
+    <span class="info">{{ start|fmt }}&ndash;{{ end|fmt }} dari {{ total|fmt }} aliran{% if has_labels %} &middot; bingkai merah = salah deteksi{% endif %}</span>
+    <div class="pages">
+      <a class="{{ 'dis' if page <= 1 }}" href="{{ url_for('hasil', tab='rincian', p=page-1, f=flt, m=m, fpr=shown) }}">{{ ic('chevron-left') }}</a>
+      {% for k in page_window %}{% if k == page %}<span class="cur">{{ k }}</span>{% else %}<a href="{{ url_for('hasil', tab='rincian', p=k, f=flt, m=m, fpr=shown) }}">{{ k }}</a>{% endif %}{% endfor %}
+      <a class="{{ 'dis' if page >= pages }}" href="{{ url_for('hasil', tab='rincian', p=page+1, f=flt, m=m, fpr=shown) }}">{{ ic('chevron-right') }}</a>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<div class="btnrow">
+  <form method="post" action="{{ url_for('sesi_reset') }}" style="margin-right:auto"
+        onsubmit="return confirm('Hapus berkas uji dan hasil dari memori, lalu kembalikan model ke seed 42? Riwayat dan Dasbor tidak terhapus.')">
+    <button class="btn btn-danger" type="submit" title="Riwayat dan Dasbor tidak ikut terhapus">{{ ic('trash') }} Hapus berkas dan hasil</button></form>
+  <a class="btn btn-outline" href="{{ url_for('hasil_unduh') }}">{{ ic('download') }} Unduh CSV</a>
+  {% if has_labels %}<a class="btn btn-outline" href="{{ url_for('laporan_unduh') }}">{{ ic('download') }} Unduh laporan PDF</a>{% endif %}
+  <a class="btn btn-primary" href="{{ url_for('uji') }}">{{ ic('upload') }} Periksa berkas lain</a>
+</div>
+
+
+{% endif %}
+{% endblock %}
+
+{% block scripts %}{% endblock %}

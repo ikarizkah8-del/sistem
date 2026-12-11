@@ -1,0 +1,6 @@
+{
+  "_keterangan": "Angka penelitian yang tidak dapat dihitung ulang oleh sistem (sistem tidak membaca berkas latih). Sumber: notebook_10_model.ipynb.",
+  "dataset": "DDoS-Sandbox (Benzaid, 2025)",
+  "berkas_latih": {"nama": "train_sandbox_v3.csv", "normal": 370623, "serangan": 450440},
+  "kestabilan": {"berkas": "kestabilan_5seed.csv", "catatan": "Rata-rata ± simpangan baku 5 seed pada notebook (data acuan ±20.000, sampel uji 60.000, FPR 5%)."}
+}

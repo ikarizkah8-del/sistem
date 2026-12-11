@@ -1,0 +1,83 @@
+{% extends "base.html" %}{% from "_icons.html" import ic %}
+{% block pagetitle %}Model — Deteksi DDoS{% endblock %}
+{% block title %}Model{% endblock %}
+{% block sub %}Konfigurasi sistem di belakang layar: model yang dimuat, berkas tersimpan, dan fitur.{% endblock %}
+{% block content %}
+
+<div class="kv">
+  <div class="it"><div class="l">Pendekatan</div><div class="v" style="font-size:16px">Unsupervised</div><div class="small muted">belajar dari trafik normal saja</div></div>
+  <div class="it"><div class="l">Data acuan terbesar</div><div class="v">{{ acuan_besar|fmt }}</div><div class="small muted">aliran normal unik</div></div>
+  <div class="it"><div class="l">Fitur</div><div class="v">{{ features|length }} <small>kolom</small></div><div class="small muted">CICFlowMeter, urutan dikunci</div></div>
+  <div class="it"><div class="l">Ambang batas</div><div class="v" style="font-size:16px">{% for f in fprs %}FPR {{ f|pctc(0) }}{{ ' & ' if not loop.last }}{% endfor %}</div><div class="small muted">persentil skor data acuan</div></div>
+</div>
+
+{% if aktif %}
+<div class="row cols-2 gap-top">
+  {% for a in aktif %}
+  <div class="panel" style="border-top:4px solid {{ ALGO_COLOR[a.algo] }}">
+    <div class="ptitle-row"><h2 style="color:{{ ALGO_COLOR[a.algo] }}">{{ a.name }}</h2><span class="badge ok">dipakai &middot; {{ a.key }} &middot; {{ a.size }}</span></div>
+    <dl class="spec">{% for k, v in a.spec %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="panel gap-top"><div class="empty">{{ ic('alert') }}Belum ada berkas model di folder <code>models/</code>.</div></div>
+{% endif %}
+
+<details class="acc">
+  <summary><span class="ibox">{{ ic('folder') }}</span>Berkas model tersimpan
+    <span class="s">{{ n_model }} model &middot; {{ n_model - n_kecil }} utama (seed 42) &middot; {{ n_kecil }} eksperimen untuk uji kestabilan</span><span class="chev"></span></summary>
+  <div class="ab">
+    <table class="tbl roomy">
+      <thead><tr><th>Model</th><th>Algoritma</th><th class="num">Seed</th><th class="num">Data acuan</th><th>Parameter</th><th>Praproses</th>
+        <th class="num">Ukuran</th>{% for f in fprs %}<th class="num">Ambang {{ f|pctc(0) }}</th>{% endfor %}<th>Peran</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+      {% if r.error %}<tr><td><b>{{ r.key }}</b></td><td colspan="9" class="small" style="color:var(--red-text)">{{ r.error }}</td></tr>
+      {% else %}
+      <tr class="{{ 'kecil' if r.kecil }}"><td><b>{{ r.key }}</b></td><td><span class="sw" style="background:{{ ALGO_COLOR[r.algo] }}"></span>{{ r.name }}</td>
+        <td class="num">{{ r.seed }}</td><td class="num">{{ r.n_train|fmt }}</td><td class="small">{{ r.par }}</td><td class="small">{{ r.prep }}</td>
+        <td class="num">{{ r.size }}</td>{% for t in r.thr %}<td class="num">{% if t is not none %}{{ t|dec(4) }}{% else %}&mdash;{% endif %}</td>{% endfor %}
+        <td class="nowrap">{% if r.kecil %}<span class="badge">eksperimen</span>{% else %}<span class="badge ok">utama</span>{% endif %}
+          {% if r.aktif %}<span class="badge warn">dipakai</span>{% endif %}</td></tr>
+      {% endif %}
+      {% endfor %}
+      </tbody>
+    </table>
+    <div class="small muted mt-2">Baris kuning dilatih dari data acuan yang lebih kecil daripada {{ acuan_besar|fmt }} baris (uji kestabilan antar-seed).
+      Model yang dipakai dipilih di halaman <a href="{{ url_for('uji') }}">Deteksi</a>.</div>
+  </div>
+</details>
+
+<details class="acc">
+  <summary><span class="ibox">{{ ic('database') }}</span>Daftar {{ features|length }} fitur
+    <span class="s">{{ dibuang|length }} kolom dibuang: Destination_Port dan 3 kolom bernilai konstan</span><span class="chev"></span></summary>
+  <div class="ab">
+    <div class="rp-tags" style="margin-top:0">{% for f in features %}<span>{{ f }}</span>{% endfor %}</div>
+    <div class="small muted mt-2"><b>Dibuang:</b> {{ dibuang|join(', ') }}. Destination_Port tidak dipakai agar model tidak menebak dari
+      nomor port; tiga kolom lainnya bernilai konstan sehingga tidak membawa informasi.</div>
+  </div>
+</details>
+
+<details class="acc">
+  <summary><span class="ibox">{{ ic('target') }}</span>Mengapa seed 42? <span class="s">nomor pengacakan yang ditetapkan sejak awal</span><span class="chev"></span></summary>
+  <div class="ab"><div class="row cols-2">
+    <div class="small" style="line-height:1.6"><b>Seed</b> adalah nomor pengacakan, seperti nomor paket soal ujian. Dengan nomor yang sama,
+      IF dan LOF mendapat kondisi acak yang <b>sama</b> (adil), dan percobaan dapat diulang dengan hasil <b>yang sama</b>.</div>
+    <div class="small" style="line-height:1.6"><b>Seed 42 ditetapkan sejak awal, sebelum hasil diketahui</b>; angkanya tidak istimewa.
+      Seed 7, 99, 123, dan 2024 hanya dipakai untuk memeriksa bahwa hasilnya <b>bukan kebetulan</b> (uji kestabilan),
+      bukan untuk memilih hasil terbaik.</div>
+  </div></div>
+</details>
+
+<details class="acc">
+  <summary><span class="ibox">{{ ic('clipboard') }}</span>Cara model dibuat <span class="s">tuning 5 seed &rarr; latih ulang seed 42 pada seluruh data acuan</span><span class="chev"></span></summary>
+  <div class="ab"><div class="fsteps" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+    <div class="fstep"><span class="no">1</span><b>Praproses</b>inf/kosong &rarr; 0, buang kolom konstan dan port, log bertanda.</div>
+    <div class="fstep"><span class="no">2</span><b>Tuning 5 seed</b>Sampel &plusmn;20.000 trafik normal; parameter dipilih dari PR-AUC data validasi.</div>
+    <div class="fstep"><span class="no">3</span><b>Model final</b>Parameter terbaik seed 42 dilatih ulang pada seluruh trafik normal unik.</div>
+    <div class="fstep"><span class="no">4</span><b>Ambang batas</b>Persentil skor data acuan pada target FPR 5% dan 1%, disimpan di berkas model.</div>
+  </div><div class="small muted mt-2">Pelatihan dilakukan di notebook (Kaggle); sistem ini hanya memuat dan menguji model.</div></div>
+</details>
+
+{% endblock %}

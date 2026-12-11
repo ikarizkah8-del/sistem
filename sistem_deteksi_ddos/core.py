@@ -313,8 +313,8 @@ def findings(model_name, m, per, score, labels, thr):
         out.append(f"Median skor anomali trafik serangan ({c(np.median(sa))} skor) {rel} "
                    f"dibanding trafik normal ({c(np.median(sb))} skor); threshold = {c(thr)} skor.")
     dots = lambda n: f"{int(n):,}".replace(",", ".")
-    out.append(f"Terdapat {dots(m['FP'])} flow alarm palsu (normal terdeteksi anomali) dan "
-               f"{dots(m['FN'])} flow serangan lolos (serangan terdeteksi normal).")
+    out.append(f"Terdapat {dots(m['FP'])} aliran alarm palsu (normal terdeteksi anomali) dan "
+               f"{dots(m['FN'])} aliran serangan lolos (serangan terdeteksi normal).")
     ok = per[per["n"] >= MIN_TYPE_N]
     weak = ok[ok["Recall"] < 0.7]
     if len(weak):
@@ -323,7 +323,7 @@ def findings(model_name, m, per, score, labels, thr):
                    ". Jenis serangan ini paling sering lolos.")
     small = per[per["n"] < MIN_TYPE_N]
     if len(small):
-        out.append(f"Jenis {', '.join(small.index)} memiliki sampel uji < {MIN_TYPE_N} flow; "
+        out.append(f"Jenis {', '.join(small.index)} memiliki sampel uji < {MIN_TYPE_N} aliran; "
                    "recall-nya tidak dapat dijadikan kesimpulan.")
     out.append("Hasil berasal dari satu model (satu seed). Untuk klaim perbandingan model, "
                "gunakan rata-rata ± std dari beberapa seed.")

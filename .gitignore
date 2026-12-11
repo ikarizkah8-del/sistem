@@ -1,9 +1,6 @@
 # ============================================================================
-# Berkas yang melebihi batas 100 MB GitHub.
-# Dipindahkan antar-komputer lewat flashdisk — lihat bagian "Berkas besar" di README.md.
+# Berkas besar kini dilacak Git LFS (lihat .gitattributes).
 # ============================================================================
-sistem_deteksi_ddos/uploads/*.csv
-sistem_deteksi_ddos/models/LOF_seed42.joblib
 
 # --- Riwayat pengujian: dibuat ulang sendiri setiap kali menguji ---
 sistem_deteksi_ddos/runs/*.npz

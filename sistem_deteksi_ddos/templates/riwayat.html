@@ -1,74 +1,54 @@
-{% extends "base.html" %}{% from "_icons.html" import ic %}
-{% block pagetitle %}Riwayat — DDoS Detection{% endblock %}
+{% extends "base.html" %}{% from "_icons.html" import ic %}{% from "_widgets.html" import qtip with context %}
+{% block pagetitle %}Riwayat — Deteksi DDoS{% endblock %}
 {% block title %}Riwayat{% endblock %}
-{% block sub %}Hasil pengujian yang tersimpan. Buka kembali atau bandingkan tanpa mengunggah ulang berkas CSV.{% endblock %}
+{% block sub %}Pengujian yang pernah dijalankan. Klik <b>Lihat</b> untuk ringkasan tanpa pindah halaman.{% endblock %}
 {% block content %}
 
-<div class="panel rw-head">
-  <div class="grow">
-    <div class="rw-n">{{ total|fmt }} pengujian tersimpan</div>
-    <div class="small muted">dari {{ n_berkas|fmt }} berkas uji &middot; menempati {{ ukuran }}{% if pilih %}
-      &middot; {{ pilih|length }} baris terpilih{% endif %}</div>
-  </div>
-  {% if total %}
-  <div class="rowflex">
-    <button form="selform" class="btn btn-primary" type="submit">{{ ic('compare') }} Bandingkan terpilih</button>
-    <form method="post" action="{{ url_for('riwayat_hapus_semua') }}"
-          onsubmit="return confirm('Hapus seluruh riwayat? Tindakan ini tidak dapat dibatalkan.')">
-      <button class="btn btn-danger" type="submit">{{ ic('trash') }} Hapus semua riwayat</button></form>
-  </div>
-  {% endif %}
+<div class="stats k4">
+  <div class="stat"><span class="ibox">{{ ic('folder') }}</span><div><div class="l">Pengujian tersimpan</div><div class="v">{{ total|fmt }}</div><div class="cap">di folder runs/</div></div></div>
+  <div class="stat time"><span class="ibox">{{ ic('database') }}</span><div><div class="l">Total aliran diperiksa</div><div class="v">{{ total_aliran|fmt }}</div><div class="cap">akumulasi seluruh pengujian</div></div></div>
+  <div class="stat green"><span class="ibox">{{ ic('star') }}</span><div><div class="l">Dengan model utama</div><div class="v">{{ n_utama|fmt }}</div><div class="cap">IF + LOF, data acuan terbesar</div></div></div>
+  <div class="stat"><span class="ibox">{{ ic('file') }}</span><div><div class="l">Ukuran riwayat</div><div class="v">{{ ukuran }}</div><div class="cap">dari {{ n_berkas|fmt }} berkas uji</div></div></div>
 </div>
 
 {% if not total %}
 <div class="panel gap-top"><div class="empty">{{ ic('clock') }}Belum ada riwayat.<br>
   Setiap pengujian yang selesai tersimpan di sini secara otomatis.
-  <div class="mt-2"><a class="btn btn-primary btn-sm" href="{{ url_for('uji') }}">{{ ic('play') }} Ke Uji Model</a></div></div></div>
+  <div class="mt-2"><a class="btn btn-primary btn-sm" href="{{ url_for('uji') }}">{{ ic('play') }} Ke Deteksi</a></div></div></div>
 {% else %}
 
 <div class="panel gap-top">
-  <div class="ptitle-row"><h2>Riwayat pengujian</h2>
-    <span class="small muted">centang dua baris atau lebih untuk membandingkan konfigurasi</span></div>
-
+  <div class="ptitle-row"><h2 class="rowflex">Daftar pengujian
+    {% call qtip('Tentang riwayat') %}Yang disimpan hanya skor anomali dan ringkasan hasil, bukan salinan berkas CSV, sehingga
+      riwayat tetap ringan. Centang dua baris atau lebih lalu tekan <b>Bandingkan terpilih</b> untuk membandingkan konfigurasi.
+      Baris kuning = model eksperimen dengan data acuan lebih kecil.{% endcall %}</h2>
+    <div class="rowflex">
+      <button form="selform" class="btn btn-primary" type="submit">{{ ic('compare') }} Bandingkan terpilih</button>
+      <form method="post" action="{{ url_for('riwayat_hapus_semua') }}" onsubmit="return confirm('Hapus seluruh riwayat? Tindakan ini tidak dapat dibatalkan.')">
+        <button class="btn btn-danger" type="submit">{{ ic('trash') }} Hapus semua</button></form>
+    </div>
+  </div>
   <form method="get" id="selform">
   <table class="tbl roomy">
-    <thead><tr>
-      <th style="width:42px"></th><th>Tanggal</th><th>Berkas uji</th><th>Model</th>
-      <th class="num">Data acuan</th><th class="num">Ambang</th><th class="num">Baris</th>
-      <th class="num">F1 IF</th><th class="num">F1 LOF</th><th></th>
-    </tr></thead>
+    <thead><tr><th style="width:42px"></th><th>Waktu</th><th>Berkas uji</th><th>Model</th>
+      <th class="num">Data acuan</th><th class="num">Baris</th><th class="num">F1 IF</th><th class="num">F1 LOF</th><th></th></tr></thead>
     <tbody>
     {% for v in views %}
-    <tr class="{{ 'kecil' if v.kecil }}">
+    <tr class="{{ 'kecil' if v.kecil }}" data-rec='{{ v.detail|tojson }}'>
       <td><input type="checkbox" name="sel" value="{{ v.id }}" {{ 'checked' if v.dipilih }}></td>
       <td class="nowrap">{{ v.created }}</td>
       <td class="break">{{ v.fname }}</td>
       <td class="small">{{ v.model_txt }}</td>
       <td class="num">{{ v.acuan|fmt }}</td>
-      <td class="num">{{ v.ambang }}</td>
       <td class="num">{{ v.n_rows|fmt }}</td>
       <td class="num">{% if v.f1.IF is not none %}{{ v.f1.IF|pctc(2) }}{% else %}&mdash;{% endif %}</td>
       <td class="num">{% if v.f1.LOF is not none %}{{ v.f1.LOF|pctc(2) }}{% else %}&mdash;{% endif %}</td>
-      <td class="right nowrap">
-        <a class="btn btn-ghost btn-sm" href="{{ url_for('riwayat_lihat', rid=v.id) }}">Lihat</a>
-      </td>
+      <td class="right nowrap"><button type="button" class="btn btn-ghost btn-sm" data-lihat>Lihat</button></td>
     </tr>
     {% endfor %}
     </tbody>
   </table>
   </form>
-
-  <div class="rw-del">
-    {% for v in views %}
-    <form method="post" action="{{ url_for('riwayat_hapus_satu', rid=v.id) }}"
-          onsubmit="return confirm('Hapus riwayat {{ v.created }} ({{ v.fname }})?')">
-      <button class="btn btn-ghost btn-sm" type="submit">{{ ic('trash') }} Hapus {{ v.created }}</button></form>
-    {% endfor %}
-  </div>
-
-  <div class="legend-note">{{ ic('info') }}<span>Menekan <b>Lihat</b> membuka kembali hasilnya di halaman Uji Model,
-    lengkap dengan rincian per flow pada seluruh ambang. Yang disimpan hanya skor anomali dan ringkasan hasil,
-    bukan salinan berkas CSV-nya, sehingga riwayat tetap ringan dan pengujian ulang tetap membutuhkan unggahan baru.</span></div>
 </div>
 
 {% if banding %}
@@ -81,24 +61,54 @@
       <th class="num">FPR aktual</th><th class="num">Waktu</th></tr></thead>
     <tbody>
     {% for b in banding.baris %}
-    <tr>
-      <td class="nowrap small">{{ b.tanggal }}</td>
-      <td><b>{{ b.key }}</b></td>
-      <td class="num">{{ b.seed if b.seed is not none else '-' }}</td>
-      <td class="num">{{ b.n_train|fmt }}</td>
-      <td class="small muted">{{ b.par }}</td>
-      <td class="num">{{ b.fpr|pctc(0) }}</td>
+    <tr><td class="nowrap small">{{ b.tanggal }}</td><td><b>{{ b.key }}</b></td>
+      <td class="num">{{ b.seed if b.seed is not none else '-' }}</td><td class="num">{{ b.n_train|fmt }}</td>
+      <td class="small muted">{{ b.par }}</td><td class="num">{{ b.fpr|pctc(0) }}</td>
       <td class="num">{% if b.recall is not none %}{{ b.recall|pctc(2) }}{% else %}&mdash;{% endif %}</td>
       <td class="num">{% if b.f1 is not none %}{{ b.f1|pctc(2) }}{% else %}&mdash;{% endif %}</td>
       <td class="num">{% if b.fpr_akt is not none %}{{ b.fpr_akt|pctc(2) }}{% else %}&mdash;{% endif %}</td>
-      <td class="num">{{ b.t|dtk }}</td>
-    </tr>
+      <td class="num">{{ b.t|dtk }}</td></tr>
     {% endfor %}
     </tbody>
   </table>
-  <div class="legend-note">{{ ic('info') }}<span>Tabel ini disusun langsung oleh sistem dari riwayat, lengkap dengan
-    nama berkas model dan jumlah data acuannya, sehingga angka dan model yang menghasilkannya tidak dapat tertukar.</span></div>
 </div>
 {% endif %}
+
+<div class="modal" id="modal" hidden>
+  <button type="button" class="xbtn" data-close>&times;</button>
+  <div class="small muted" id="m-when"></div>
+  <h2 id="m-title"></h2>
+  <div class="small muted mt-1" id="m-sub"></div>
+  <div class="mt-2" id="m-cmp"></div>
+  <div class="btnrow">
+    <form method="post" id="m-del" onsubmit="return confirm('Hapus riwayat ini?')"><button class="btn btn-danger" type="submit">{{ ic('trash') }} Hapus</button></form>
+    <a class="btn btn-primary" id="m-open" href="#">{{ ic('detect') }} Buka di Hasil deteksi</a>
+  </div>
+</div>
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function(){
+  const lihat='{{ url_for("riwayat_lihat", rid="__ID__") }}', hapus='{{ url_for("riwayat_hapus_satu", rid="__ID__") }}';
+  document.querySelectorAll('[data-lihat]').forEach(b=>b.addEventListener('click',()=>{
+    const r=JSON.parse(b.closest('tr').dataset.rec);
+    document.getElementById('m-when').textContent='Pengujian '+r.created;
+    document.getElementById('m-title').textContent=r.fname+' · '+r.algos.map(a=>a.key).join(' + ');
+    document.getElementById('m-sub').textContent=r.n_rows+' aliran data · ambang ditampilkan FPR '+r.fpr+' · data acuan '+r.algos.map(a=>a.acuan).join(' / ');
+    const two=r.algos.length>1;
+    let h=`<div class="cmp ${two?'':'one'}"><div class="hd">Metrik</div>`+r.algos.map(a=>`<div class="hd"><span class="sw" style="background:${a.color}"></span>${a.name}</div>`).join('');
+    for(let i=0;i<4;i++){
+      const vals=r.algos.map(a=>a.m[i][2]), top=Math.max(...vals);
+      h+=`<div><b>${r.algos[0].m[i][0]}</b></div>`+r.algos.map(a=>`<div class="v"><span class="b"><i style="width:${Math.max(0,Math.min(100,(a.m[i][2]-0.5)*200))}%;background:${a.color}"></i></span><b class="${two&&a.m[i][2]===top?'win':''}">${a.m[i][1]}</b></div>`).join('');
+    }
+    h+=`<div><b>Waktu prediksi</b></div>`+r.algos.map(a=>`<div class="v"><b>${a.t}</b></div>`).join('')+'</div>';
+    document.getElementById('m-cmp').innerHTML=h;
+    document.getElementById('m-open').href=lihat.replace('__ID__',r.id);
+    document.getElementById('m-del').action=hapus.replace('__ID__',r.id);
+    bukaPanel(document.getElementById('modal'));
+  }));
+})();
+</script>
 {% endblock %}

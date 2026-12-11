@@ -6,13 +6,40 @@
       <div class="rl">Normal</div>
       {% for c in cm.cells[0] %}<div class="cell{{ ' ok' if c.ok }}" style="background:{{ c.bg }};color:{{ c.fg }}" title="{{ c.hint }}">
         <span class="tag">{{ c.tag }}</span><span class="v">{{ c.v|fmt }}</span><span class="p">{{ c.pct|pctc }}</span></div>{% endfor %}
-      <div class="rl">DDoS</div>
+      <div class="rl">Serangan</div>
       {% for c in cm.cells[1] %}<div class="cell{{ ' ok' if c.ok }}" style="background:{{ c.bg }};color:{{ c.fg }}" title="{{ c.hint }}">
         <span class="tag">{{ c.tag }}</span><span class="v">{{ c.v|fmt }}</span><span class="p">{{ c.pct|pctc }}</span></div>{% endfor %}
-      <div></div><div class="cl">Normal</div><div class="cl">DDoS</div>
+      <div></div><div class="cl">Normal</div><div class="cl">Serangan</div>
     </div>
-    <div class="cmx">Prediksi <span class="u">— angka dalam flow</span></div>
+    <div class="cmx">Prediksi <span class="u">— angka dalam aliran data</span></div>
   </div>
   <div class="cbar"><div class="grad"></div><div class="tk">{% for t in cm.ticks|reverse %}<span>{{ t|fmt }}</span>{% endfor %}</div></div>
 </div>
+{%- endmacro %}
+
+{# Kartu komparasi IF vs LOF: metrik utama + waktu, nilai terbaik tiap baris diberi tanda. Impor "with context". #}
+{% macro komparasi(rows, algos) -%}
+<div class="cmp {{ 'one' if algos|length < 2 }}">
+  <div class="hd">Metrik</div>
+  {% for a in algos %}<div class="hd"><span class="sw" style="background:{{ ALGO_COLOR[a] }}"></span>{{ ALGO_NAME[a] }}</div>{% endfor %}
+  {% for r in rows %}
+  <div><b>{{ r.label }}</b></div>
+  {% for c in r.cells %}<div class="v"><span class="b"><i style="width:{{ c.w|round(1) }}%;background:{{ ALGO_COLOR[c.algo] }}"></i></span><b class="{{ 'win' if c.win }}">{{ c.txt }}</b></div>{% endfor %}
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{# Ikon (?) dengan penjelasan yang muncul saat kursor diarahkan. Dipakai dengan {% call qtip('Judul') %}isi{% endcall %} #}
+{% macro qtip(title, right=false) -%}
+<span class="qwrap"><span class="qi" tabindex="0">?</span><div class="tip{{ ' right' if right }}"><div class="h">{{ title }}</div>{{ caller() }}</div></span>
+{%- endmacro %}
+
+{% macro arti_metrik() -%}
+<table>
+  <tr><td><b>Accuracy</b></td><td>keputusan benar dari seluruh aliran data</td></tr>
+  <tr><td><b>Precision</b></td><td>tebakan &ldquo;serangan&rdquo; yang memang serangan</td></tr>
+  <tr><td><b>Recall</b></td><td>serangan yang berhasil tertangkap</td></tr>
+  <tr><td><b>F1-Score</b></td><td>keseimbangan Precision dan Recall</td></tr>
+  <tr><td><b>Waktu</b></td><td>lama menghitung skor seluruh aliran</td></tr>
+</table><small>&#9650; = nilai terbaik pada baris tersebut</small>
 {%- endmacro %}

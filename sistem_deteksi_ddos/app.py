@@ -16,6 +16,7 @@ import io
 import os
 import re
 import glob
+import shutil
 import json
 import math
 import time
@@ -68,9 +69,10 @@ SET = {"fpr": 0.05, "active": {}}
 JOB = {"state": "idle", "progress": 0.0, "stage": "", "started": None, "message": None, "category": "success",
        "control": "run", "cancelable": False, "paused_at": None, "paused_total": 0.0}
 
-NAV = [("dashboard", "Dashboard", "home"), ("uji", "Uji Model", "clipboard"),
-       ("perbandingan", "Perbandingan Model", "compare"), ("pengaturan", "Pengaturan", "gear"),
-       ("riwayat", "Riwayat", "clock")]
+NAV = [("dashboard", "Dasbor", "home"), ("uji", "Deteksi", "detect"), ("riwayat", "Riwayat", "clock"),
+       ("model", "Model", "box")]
+DATA_DIR = os.path.join(BASE, "data")
+CONTOH_CSV = os.path.join(DATA_DIR, "contoh_uji.csv")
 
 
 class UserError(Exception):
@@ -244,7 +246,13 @@ def inject():
         if JOB["state"] in ("done", "error") and JOB["message"]:
             msg = (JOB["category"], JOB["message"])
             JOB["message"] = None
-    return {"NAV": NAV, "ALGO_NAME": ALGO_NAME, "JOB": JOB, "job_msg": msg}
+    try:
+        ks = [k for k in (active_key(a) for a in ("IF", "LOF")) if k]
+        pill = {"ok": bool(ks), "nama": " + ".join(ks), "nf": model_meta(ks[0]).get("n_features") if ks else None}
+    except Exception:                                                 # noqa: BLE001
+        pill = {"ok": False, "nama": "", "nf": None}
+    return {"NAV": NAV, "ALGO_NAME": ALGO_NAME, "ALGO_COLOR": ALGO_COLOR, "JOB": JOB, "job_msg": msg, "PILL": pill,
+            "ADA_HASIL": bool(D["runs"])}
 
 
 # ============================================================================ model tersimpan
@@ -323,12 +331,12 @@ def active_key(algo):
     sel = SET["active"].get(algo)
     if sel in keys:
         return sel
+    # Bawaan: model dengan data acuan terbesar (model final), diutamakan seed yang juga dimiliki algoritma lain
+    # agar IF dan LOF langsung sebanding. Seed lain tetap bisa dipilih manual di halaman Uji Model.
     other = "LOF" if algo == "IF" else "IF"
     seeds_other = {model_meta(k)["seed"] for k in algo_keys().get(other, [])} - {None}
-    for k in keys:
-        if model_meta(k)["seed"] in seeds_other:
-            return k
-    return keys[0]
+    n_acuan = lambda k: model_meta(k).get("n_train") or 0
+    return max(keys, key=lambda k: (model_meta(k)["seed"] in seeds_other, n_acuan(k), -keys.index(k)))
 
 
 def fpr_options():
@@ -652,7 +660,7 @@ def job_detect(algos, upload_path, upload_name, upload_size, fpr, max_rows):
         riwayat_simpan()
     except Exception:                                                 # noqa: BLE001
         traceback.print_exc()                                         # riwayat gagal disimpan tidak membatalkan hasil
-    return (f"Deteksi selesai: {fmt(n)} flow diperiksa dengan {names} pada {nf} target FPR. "
+    return (f"Deteksi selesai: {fmt(n)} aliran data diperiksa dengan {names} pada {nf} target FPR. "
             f"Hasilnya tersimpan di Riwayat.")
 
 
@@ -707,7 +715,7 @@ def ordered_runs():
 
 
 def label_bin(lbl):
-    return "Normal" if lbl == core.BENIGN else "DDoS"
+    return "Normal" if lbl == core.BENIGN else "Serangan"
 
 
 def table_rows(sel, runs, labels):
@@ -718,7 +726,7 @@ def table_rows(sel, runs, labels):
             row["orig"] = str(labels[i])
             row["actual"] = label_bin(labels[i])
         for a, r in runs:
-            row["pred"][a] = "DDoS" if r["pred"][i] == 1 else "Normal"
+            row["pred"][a] = "Serangan" if r["pred"][i] == 1 else "Normal"
             row["score"][a] = float(r["score"][i])
         rows.append(row)
     return rows
@@ -735,7 +743,7 @@ def file_chip():
 
 
 # ============================================================================ halaman: Dashboard (hanya menampilkan)
-ALGO_COLOR = {"IF": "#2670d4", "LOF": "#1f9460"}
+ALGO_COLOR = {"IF": "#2670d4", "LOF": "#7c4dbd"}      # LOF ungu: hijau dipakai khusus untuk "normal"
 
 
 def roc_points(r, max_fpr=0.08, n=70):
@@ -780,22 +788,24 @@ def curve_svg(series, max_fpr=0.08):
     for lab, col, pts, ops in series:
         for f, rec, tag, below in ops:
             x, y = px(f), py(rec)
-            out.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="5.5" fill="{col}" stroke="#ffffff" stroke-width="2"/>')
+            out.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="6" fill="{col}" stroke="#ffffff" stroke-width="2" style="cursor:pointer">'
+                       f'<title>{tag}: recall {pctc(rec, 2)} · FPR aktual {pctc(f, 2)}</title></circle>')
             ty = y + 20 if below else y - 11
             out.append(f'<text x="{x:.1f}" y="{ty:.1f}" text-anchor="middle" font-size="11" fill="{col}">{tag}</text>')
     out.append("</svg>")
     return "".join(out)
 
 
+# "utama" = metrik yang disebut rumusan masalah (ditambah waktu prediksi di tabel); sisanya pelengkap.
 BARIS_METRIK = [
-    {"label": "Accuracy", "key": "Accuracy", "tetap": False},
-    {"label": "Precision", "key": "Precision", "tetap": False},
-    {"label": "Recall", "key": "Recall", "tetap": False},
-    {"label": "F1-Score", "key": "F1", "tetap": False},
-    {"label": "FPR aktual", "key": "FPR", "tetap": False},
-    {"label": "Macro recall per jenis", "key": "Macro_Recall_Mayor", "tetap": False},
-    {"label": "ROC-AUC", "key": "ROC_AUC", "tetap": True},
-    {"label": "PR-AUC", "key": "PR_AUC", "tetap": True},
+    {"label": "Accuracy", "key": "Accuracy", "tetap": False, "utama": True},
+    {"label": "Precision", "key": "Precision", "tetap": False, "utama": True},
+    {"label": "Recall", "key": "Recall", "tetap": False, "utama": True},
+    {"label": "F1-Score", "key": "F1", "tetap": False, "utama": True},
+    {"label": "FPR aktual", "key": "FPR", "tetap": False, "utama": False},
+    {"label": "Macro recall per jenis", "key": "Macro_Recall_Mayor", "tetap": False, "utama": False},
+    {"label": "ROC-AUC", "key": "ROC_AUC", "tetap": True, "utama": False},
+    {"label": "PR-AUC", "key": "PR_AUC", "tetap": True, "utama": False},
 ]
 
 
@@ -837,46 +847,183 @@ def vonis(fprs):
     return out
 
 
+HASIL_UTAMA = os.path.join(DATA_DIR, "hasil_utama")          # salinan tetap hasil penelitian: .json + .npz
+
+
+def _skor_utama(rec):
+    """Ukuran 'seberapa layak' sebuah pengujian menjadi hasil utama: kedua model, berlabel, data acuan dan baris terbanyak."""
+    al = rec.get("algos", {}) if rec else {}
+    if not rec or not rec.get("has_labels") or not {"IF", "LOF"} <= set(al):
+        return None
+    return (min(al[a].get("n_train") or 0 for a in al), rec.get("n_rows", 0))
+
+
+def perbarui_hasil_utama():
+    """Dasbor memakai salinan TETAP di data/hasil_utama.*. Salinan hanya diganti bila ada pengujian yang lebih lengkap
+    (data acuan dan jumlah baris lebih besar). Unggahan berkas lain yang lebih kecil tidak mengubah Dasbor.
+
+    Bila hasil_utama.json memuat "dikunci": true, berkas uji penelitian sudah dipilih sendiri dan TIDAK diganti
+    otomatis — termasuk oleh pengujian pada berkas lain yang barisnya lebih banyak."""
+    lama = None
+    try:
+        with open(HASIL_UTAMA + ".json") as fh:
+            lama = json.load(fh)
+    except (OSError, ValueError):
+        pass
+    if lama and lama.get("dikunci"):
+        return
+    skor_lama = _skor_utama(lama)
+    best = None
+    for rec in riwayat_list():
+        sk = _skor_utama(rec)
+        if sk and (best is None or sk > best[0]):
+            best = (sk, rec)
+    if best and (skor_lama is None or best[0] > skor_lama):
+        rid = os.path.basename(best[1]["id"])
+        try:
+            shutil.copyfile(os.path.join(RUN_DIR, f"{rid}.npz"), HASIL_UTAMA + ".npz")
+            shutil.copyfile(os.path.join(RUN_DIR, f"{rid}.json"), HASIL_UTAMA + ".json")
+        except OSError:
+            traceback.print_exc()
+
+
+@lru_cache(maxsize=2)
+def _muat_utama(mtime):
+    with open(HASIL_UTAMA + ".json") as fh:
+        rec = json.load(fh)
+    z = np.load(HASIL_UTAMA + ".npz", allow_pickle=True)
+    labels = z["labels"].astype(str) if "labels" in z.files else None
+    scores = {a: z[f"score_{a}"].astype("float64") for a in rec["algos"]}
+    return rec, labels, scores
+
+
+def hasil_utama():
+    try:
+        mt = os.path.getmtime(HASIL_UTAMA + ".json") + os.path.getmtime(HASIL_UTAMA + ".npz")
+    except OSError:
+        return None
+    return _muat_utama(mt)
+
+
+METRIK_UTAMA = [("Accuracy", "Accuracy"), ("Precision", "Precision"), ("Recall", "Recall"), ("F1-Score", "F1")]
+
+
+def baris_komparasi(vals, waktu, algos):
+    """Baris tabel komparasi (metrik utama + waktu). vals[a][key] = nilai 0..1; nilai terbaik tiap baris ditandai."""
+    rows = []
+    for label, key in METRIK_UTAMA:
+        v = {a: vals[a].get(key) for a in algos}
+        ada = [x for x in v.values() if x is not None]
+        top = max(ada) if len(ada) > 1 else None
+        rows.append({"label": label, "cells": [{"algo": a, "txt": pctc(v[a], 2) if v[a] is not None else "—",
+                                                 "w": 0 if v[a] is None else max(0.0, min(100.0, (v[a] - 0.5) * 200)),
+                                                 "win": top is not None and v[a] == top} for a in algos]})
+    tmax = max(waktu.values()) or 1
+    rows.append({"label": "Waktu prediksi", "cells": [{"algo": a, "txt": dtk(waktu[a]), "w": 100 * waktu[a] / tmax,
+                                                       "win": len(algos) > 1 and waktu[a] == min(waktu.values())} for a in algos]})
+    return rows
+
+
+def komparasi(fpr, algos):
+    """Komparasi untuk hasil pengujian di memori (halaman Hasil deteksi)."""
+    vals = {a: (D["runs"][a]["by_fpr"][fpr]["metrics"] or {}) for a in algos}
+    return baris_komparasi(vals, {a: D["runs"][a]["t_pred"] for a in algos}, algos)
+
+
+def jenis_rows(algos, fpr):
+    allt = {}
+    for a in algos:
+        per = D["runs"][a]["by_fpr"][fpr]["per"]
+        if per is None:
+            continue
+        for jenis, row in per.iterrows():
+            allt.setdefault(jenis, {"n": int(row["n"]), "vals": {}})["vals"][a] = float(row["Recall"])
+    return [{"jenis": j, "n": v["n"], "vals": {a: v["vals"].get(a) for a in algos}, "cukup": v["n"] >= core.MIN_TYPE_N}
+            for j, v in sorted(allt.items(), key=lambda kv: -kv[1]["n"])]
+
+
+def penelitian():
+    """Angka penelitian yang tidak dapat dihitung sistem (berkas latih tidak dibaca): data/penelitian.json."""
+    try:
+        with open(os.path.join(DATA_DIR, "penelitian.json"), encoding="utf-8") as fh:
+            info = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    k = info.get("kestabilan") or {}
+    try:
+        df = pd.read_csv(os.path.join(DATA_DIR, k.get("berkas", "kestabilan_5seed.csv")), index_col=0)
+        nama = {"Accuracy": "Accuracy", "Precision": "Precision", "Recall": "Recall", "F1": "F1-Score"}
+        def pct(s):
+            m, sd = [float(x) for x in str(s).split("±")]
+            return f"{dec(m * 100, 1)} ± {dec(sd * 100, 1)}%"
+        info["kestabilan_rows"] = [{"label": nama[i], "IF": pct(df.loc[i, "IF"]), "LOF": pct(df.loc[i, "LOF"])}
+                                   for i in nama if i in df.index]
+    except Exception:                                                 # noqa: BLE001
+        info["kestabilan_rows"] = []
+    return info
+
+
+def label_counts():
+    runs = ordered_runs()
+    lab = runs[0][1]["labels"] if runs else None
+    if lab is None:
+        return None
+    s = int((np.asarray(lab) != core.BENIGN).sum())
+    return {"serangan": s, "normal": int(len(lab) - s), "total": int(len(lab))}
+
+
 @app.route("/")
 def dashboard():
-    """Ringkasan penelitian: model mana unggul pada tiap ambang, kurva recall-FPR, kecepatan, dan angka lengkap.
-    Halaman ini tidak mengubah apa pun — pengujian dijalankan di halaman Uji Model."""
-    runs = ordered_runs()
-    algos = [a for a, _ in runs]
-    strips = [model_strip(active_key(a)) for a in ("IF", "LOF")]
-    besar = acuan_terbesar()
-    kecil = [s for s in strips if s["ok"] and (s["n_train"] or 0) < besar]
-    ctx = {"nav": "dashboard", "strips": strips, "n_models": len(bundle_files()),
-           "acuan_besar": besar, "acuan_kecil": kecil, "fname": D["fname"],
-           "run_algos": algos, "ada": bool(runs)}
-    if not runs:
-        return render_template("dashboard.html", **ctx)
-
-    fprs = sorted(all_fprs(), reverse=True)
-    has_labels = runs[0][1]["labels"] is not None
-    ctx.update(fprs=fprs, has_labels=has_labels, cols=kolom_hasil(fprs, algos),
-               n_rows=len(runs[0][1]["pred"]), sampled=runs[0][1]["sampled"], n_file=runs[0][1]["n_file"],
-               speed=[{"algo": a, "name": ALGO_NAME[a], "t": r["t_pred"], "color": ALGO_COLOR[a],
-                       "frac": r["t_pred"] / (max(x["t_pred"] for _, x in runs) or 1)} for a, r in runs])
-    if has_labels:
-        ctx["cols"] = kolom_hasil(fprs, algos, isi=True)
-        ctx["baris"] = BARIS_METRIK
-        ctx["vonis"] = vonis(fprs)
-        ctx["macro"] = [{"algo": a, "name": ALGO_NAME[a], "color": ALGO_COLOR[a],
-                         "v": nilai(a, runs[0][1]["fpr"], "Macro_Recall_Mayor")} for a, _ in runs]
-        series = []
-        for a, r in runs:
-            ops = [(nilai(a, f, "FPR"), nilai(a, f, "Recall"), f"{a} @{pctc(f, 0)}", f < 0.03)
-                   for f in fprs if nilai(a, f, "FPR") is not None]
-            series.append((a, ALGO_COLOR[a], roc_points(r), ops))
-        ctx["curve"] = curve_svg(series)
+    """Dasbor TETAP: perbandingan IF dan LOF dari hasil penelitian (data/hasil_utama.*).
+    Tidak berubah ketika pengguna mengunggah berkas baru; unggahan hanya memengaruhi Hasil deteksi dan Riwayat."""
+    perbarui_hasil_utama()
+    hu = hasil_utama()
+    if hu is None:
+        return render_template("dashboard.html", nav="dashboard", ada=False)
+    rec, labels, scores = hu
+    algos = [a for a in ("IF", "LOF") if a in rec["algos"]]
+    fprs = sorted(rec["fprs"], reverse=True)
+    utama = 0.05 if 0.05 in fprs else fprs[0]
+    al = rec["algos"]
+    met = lambda a, f: (al[a]["by_fpr"][str(f)].get("metrics") or {})
+    waktu = {a: al[a].get("t_pred") or 0 for a in algos}
+    kom = {f: baris_komparasi({a: met(a, f) for a in algos}, waktu, algos) for f in fprs}
+    cms = {f: [{"algo": a, "name": ALGO_NAME[a], "color": ALGO_COLOR[a], "m": met(a, f),
+                "cm": cm_view(np.asarray(al[a]["by_fpr"][str(f)]["cm"]), ALGO_NAME[a])} for a in algos] for f in fprs}
+    types = {}
+    for f in fprs:
+        allt = {}
+        for a in algos:
+            for jenis, n, rcl in al[a]["by_fpr"][str(f)].get("per") or []:
+                allt.setdefault(jenis, {"n": int(n), "vals": {}})["vals"][a] = float(rcl)
+        types[f] = [{"jenis": j, "n": v["n"], "vals": {a: v["vals"].get(a) for a in algos}, "cukup": v["n"] >= core.MIN_TYPE_N}
+                    for j, v in sorted(allt.items(), key=lambda kv: -kv[1]["n"])]
+    series = []
+    for a in algos:
+        ops = [(met(a, f).get("FPR"), met(a, f).get("Recall"), f"{a} @{pctc(f, 0)}", f < 0.03) for f in fprs
+               if met(a, f).get("FPR") is not None]
+        series.append((a, ALGO_COLOR[a], roc_points({"labels": labels, "score": scores[a]}), ops))
+    lc = None
+    if labels is not None:
+        s = int((labels != core.BENIGN).sum())
+        lc = {"serangan": s, "normal": int(len(labels) - s), "total": int(len(labels))}
+    f1 = {a: met(a, utama).get("F1") or 0 for a in algos}
+    akurat = max(algos, key=lambda a: f1[a])
+    cepat = min(algos, key=lambda a: waktu[a])
+    kali = max(waktu.values()) / (waktu[cepat] or 1)
+    ctx = {"nav": "dashboard", "ada": True, "rec": rec, "algos": algos, "fprs": fprs, "utama": utama, "kom": kom,
+           "cms": cms, "types": types, "curve": curve_svg(series), "lc": lc, "info": penelitian(),
+           "keys": " + ".join(al[a]["key"] for a in algos), "acuan": min(al[a].get("n_train") or 0 for a in algos),
+           "seed": al[algos[0]].get("seed"), "akurat": akurat, "cepat": cepat, "kali": kali,
+           "sizes": {a: mbsize(al[a].get("size") or 0) for a in algos}, "min_n": core.MIN_TYPE_N,
+           "macro": {f: {a: met(a, f).get("Macro_Recall_Mayor") for a in algos} for f in fprs}}
     return render_template("dashboard.html", **ctx)
 
 
 # ============================================================================ halaman: Uji Model + aksi Mulai Uji
 @app.route("/uji", methods=["GET", "POST"])
 def uji():
-    """Unggah, pilih model, jalankan — lalu hasil deteksi per flow tampil di halaman yang sama."""
+    """Deteksi: unggah berkas, pilih model, atur opsi, lalu jalankan. Hasilnya tampil di halaman Hasil deteksi."""
     if request.method == "POST":
         return uji_post()
     feats, cards = [], []
@@ -887,64 +1034,126 @@ def uji():
             feats = m.get("features") or []
         cards.append({"algo": a, "name": ALGO_NAME[a], "desc": ALGO_DESC[a], "ok": bool(k), "key": k,
                       "options": [{"key": o, "n": model_meta(o).get("n_train")} for o in algo_keys().get(a, [])],
-                      "n_train": m.get("n_train")})
+                      "n_train": m.get("n_train"), "strip": model_strip(k) if k else None,
+                      "params": m.get("params") or {}, "thr": {float(f): v for f, v in (m.get("thresholds") or [])},
+                      "prep": PREP_LABEL.get(m.get("preprocess"), m.get("preprocess"))})
     runs = ordered_runs()
     algos = [a for a, _ in runs]
     sel = D["pending"] if D["pending"] in ("IF", "LOF", "BOTH") else None
     if sel is None:
-        sel = "BOTH" if len(algos) > 1 else (algos[0] if algos else next((c["algo"] for c in cards if c["ok"]), "IF"))
+        sel = "BOTH" if all(c["ok"] for c in cards) else next((c["algo"] for c in cards if c["ok"]), "IF")
     finfo = None
     if D["df"] is not None:                       # dicek terhadap syarat kolom supaya ketahuan sebelum tombol ditekan
         lab = core.find_label(D["df"])
         miss = [f for f in feats if f not in D["df"].columns]
         finfo = {"rows": len(D["df"]), "cols": D["df"].shape[1], "label": lab, "n_missing": len(miss),
                  "missing": miss[:6], "fname": D["fname"], "fsize": mbsize(D["fsize"])}
+    contoh = None
+    if os.path.isfile(CONTOH_CSV):
+        try:
+            with open(CONTOH_CSV, encoding="utf-8") as fh:
+                contoh = {"nama": os.path.basename(CONTOH_CSV), "baris": sum(1 for _ in fh) - 1,
+                          "ukuran": mbsize(os.path.getsize(CONTOH_CSV))}
+        except OSError:
+            contoh = None
+    last = None
+    if runs:
+        last = {"fname": D["fname"], "model": " + ".join(D["runs"][a]["key"] for a in algos),
+                "n": len(runs[0][1]["pred"])}
     ctx = {"nav": "uji", "algos": cards, "selected": sel, "features": feats, "n_features": len(feats),
            "fpr_options": fpr_options(), "fpr_now": D["fpr"] or current_fpr(), "max_rows": D["max_rows"],
-           "finfo": finfo, "ada": bool(runs), "acuan_besar": acuan_terbesar(), **file_chip()}
-    if not runs:
-        return render_template("uji.html", **ctx)
-
-    m = request.args.get("m") if request.args.get("m") in algos else (D["active"] if D["active"] in algos else algos[0])
-    flt = request.args.get("f", "all")
-    base = D["runs"][m]
-    labels = base["labels"]
-    has_labels = labels is not None
-    pred = base["pred"]
-    actual = (np.asarray(labels) != core.BENIGN).astype(int) if has_labels else None
-    if flt == "ddos":
-        idx = np.where(pred == 1)[0]
-    elif flt == "normal":
-        idx = np.where(pred == 0)[0]
-    elif flt == "salah" and has_labels:
-        idx = np.where(actual != pred)[0]
-    elif flt == "fp" and has_labels:
-        idx = np.where((actual == 0) & (pred == 1))[0]
-    elif flt == "fn" and has_labels:
-        idx = np.where((actual == 1) & (pred == 0))[0]
-    else:
-        flt, idx = "all", np.arange(len(pred))
-    total = len(idx)
-    pages = max(1, math.ceil(total / PER_PAGE_HASIL))
-    page = min(max(1, int(request.args.get("p", 1))), pages)
-    sel_idx = idx[(page - 1) * PER_PAGE_HASIL: page * PER_PAGE_HASIL]
-    n = len(pred)
-    summ = {"all": n, "ddos": int(pred.sum()), "normal": int((pred == 0).sum())}
-    if has_labels:
-        summ.update(salah=int((actual != pred).sum()), fp=int(((actual == 0) & (pred == 1)).sum()),
-                    fn=int(((actual == 1) & (pred == 0)).sum()))
-    meta = {"fname": base["fname"], "key": base["key"], "name": ALGO_NAME[m], "fpr": base["fpr"], "thr": base["thr"],
-            "t": base.get("t_total", base["t_pred"]), "n_file": base["n_file"], "sampled": base["sampled"],
-            "n_features": base["stats"]["n_features"],
-            "model_txt": " + ".join(D["runs"][a]["key"] for a in algos),
-            "t_txt": " + ".join(dtk(D["runs"][a]["t_pred"]) for a in algos),
-            "acuan": model_meta(base["key"]).get("n_train")}
-    ctx.update(run_algos=algos, m=m, flt=flt, has_labels=has_labels, rows=table_rows(sel_idx, runs, labels),
-               total=total, page=page, pages=pages, page_window=window(page, pages),
-               start=(page - 1) * PER_PAGE_HASIL + 1 if total else 0, end=min(total, page * PER_PAGE_HASIL),
-               summ=summ, meta=meta, thr_by={a: D["runs"][a]["thr"] for a in algos},
-               strips=[model_strip(D["runs"][a]["key"]) for a in algos])
+           "finfo": finfo, "contoh": contoh, "last": last, "acuan_besar": acuan_terbesar(), **file_chip()}
     return render_template("uji.html", **ctx)
+
+
+def filter_idx(base, flt):
+    labels = base["labels"]
+    pred = base["pred"]
+    actual = (np.asarray(labels) != core.BENIGN).astype(int) if labels is not None else None
+    if flt == "ddos":
+        return flt, np.where(pred == 1)[0]
+    if flt == "normal":
+        return flt, np.where(pred == 0)[0]
+    if actual is not None:
+        if flt == "salah":
+            return flt, np.where(actual != pred)[0]
+        if flt == "fp":
+            return flt, np.where((actual == 0) & (pred == 1))[0]
+        if flt == "fn":
+            return flt, np.where((actual == 1) & (pred == 0))[0]
+    return "all", np.arange(len(pred))
+
+
+TABS_HASIL = [("ringkasan", "Ringkasan"), ("evaluasi", "Evaluasi"), ("rincian", "Rincian aliran")]
+
+
+@app.route("/hasil")
+def hasil():
+    """Hasil deteksi berkas TERBARU yang diunggah (atau riwayat yang dibuka). Tidak memengaruhi Dasbor."""
+    runs = ordered_runs()
+    if not runs:
+        return render_template("hasil.html", nav="hasil", ada=False)
+    algos = [a for a, _ in runs]
+    fprs = sorted(all_fprs(), reverse=True)
+    try:
+        shown = float(request.args.get("fpr", runs[0][1]["fpr"]))
+    except ValueError:
+        shown = runs[0][1]["fpr"]
+    if shown not in fprs:
+        shown = runs[0][1]["fpr"]
+    for a, r in runs:                                                  # ambang yang ditampilkan mengikuti pilihan
+        apply_view(r, shown)
+    tab = request.args.get("tab", "ringkasan")
+    if tab not in dict(TABS_HASIL):
+        tab = "ringkasan"
+    base0 = runs[0][1]
+    has_labels = base0["labels"] is not None
+    n = len(base0["pred"])
+    lc = label_counts()
+    ctx = {"nav": "hasil", "ada": True, "tab": tab, "tabs": TABS_HASIL, "fname": D["fname"], "algos": algos,
+           "fprs": fprs, "shown": shown, "has_labels": has_labels, "n": n, "lc": lc, "min_n": core.MIN_TYPE_N,
+           "keys": " + ".join(D["runs"][a]["key"] for a in algos),
+           "pred_n": {a: int(D["runs"][a]["pred"].sum()) for a in algos},
+           "waktu": {a: D["runs"][a]["t_pred"] for a in algos},
+           "sizes": {a: mbsize(model_size(D["runs"][a]["key"])) for a in algos},
+           "thr_by": {a: D["runs"][a]["thr"] for a in algos}, "sampled": base0["sampled"], "n_file": base0["n_file"],
+           "acuan": model_meta(base0["key"]).get("n_train"), "n_features": base0["stats"]["n_features"],
+           "n_types": None}
+    seeds = {model_meta(D["runs"][a]["key"]).get("seed") for a in algos}
+    acuan = {model_meta(D["runs"][a]["key"]).get("n_train") for a in algos}
+    ctx["peringatan"] = []
+    if len(seeds) > 1:
+        ctx["peringatan"].append("Seed kedua model berbeda; pilih IF dan LOF dengan seed yang sama agar perbandingan adil.")
+    if len(acuan) > 1:
+        ctx["peringatan"].append("Jumlah data acuan kedua model berbeda; perbandingan belum adil.")
+    if has_labels:
+        types = jenis_rows(algos, shown)
+        ctx.update(kom=komparasi(shown, algos), temuan=temuan_ringkas(fprs, algos), types=types, n_types=len(types),
+                   macro={a: nilai(a, shown, "Macro_Recall_Mayor") for a in algos},
+                   cols=kolom_hasil(fprs, algos, isi=True), baris=BARIS_METRIK,
+                   cms=[{"algo": a, "name": ALGO_NAME[a], "color": ALGO_COLOR[a], "cm": cm_view(D["runs"][a]["cm"], ALGO_NAME[a]),
+                         "m": D["runs"][a]["metrics"]} for a in algos])
+    if tab == "rincian":
+        m = request.args.get("m") if request.args.get("m") in algos else (D["active"] if D["active"] in algos else algos[0])
+        flt, idx = filter_idx(D["runs"][m], request.args.get("f", "all"))
+        total = len(idx)
+        pages = max(1, math.ceil(total / PER_PAGE_HASIL))
+        try:
+            page = min(max(1, int(request.args.get("p", 1))), pages)
+        except ValueError:
+            page = 1
+        sel_idx = idx[(page - 1) * PER_PAGE_HASIL: page * PER_PAGE_HASIL]
+        pred = D["runs"][m]["pred"]
+        summ = {"all": n, "ddos": int(pred.sum()), "normal": int((pred == 0).sum())}
+        if has_labels:
+            actual = (np.asarray(base0["labels"]) != core.BENIGN).astype(int)
+            summ.update(salah=int((actual != pred).sum()), fp=int(((actual == 0) & (pred == 1)).sum()),
+                        fn=int(((actual == 1) & (pred == 0)).sum()))
+        rows = table_rows(sel_idx, runs, base0["labels"])
+        ctx.update(m=m, flt=flt, rows=rows, total=total, page=page, pages=pages, page_window=window(page, pages),
+                   start=(page - 1) * PER_PAGE_HASIL + 1 if total else 0, end=min(total, page * PER_PAGE_HASIL),
+                   summ=summ)
+    return render_template("hasil.html", **ctx)
 
 
 def uji_post():
@@ -958,7 +1167,7 @@ def uji_post():
         if v and v in algo_keys().get(a, []):
             SET["active"][a] = v
     try:
-        fpr = float(request.form["fpr"]) if "fpr" in request.form else (D["fpr"] or current_fpr())
+        fpr = float(request.form["fpr"]) if "fpr" in request.form else current_fpr()   # bawaan 5%; Hasil deteksi menampilkan keduanya
     except ValueError:
         fpr = current_fpr()
     mr = request.form.get("max_rows", "").strip()
@@ -977,6 +1186,9 @@ def uji_post():
         size = os.path.getsize(path)
         if "train" in name.lower():
             flash(f"Nama file '{name}' mengandung 'train'. Pastikan ini bukan data latih.", "warning")
+    elif request.form.get("contoh") and os.path.isfile(CONTOH_CSV):
+        path, name = CONTOH_CSV, os.path.basename(CONTOH_CSV)
+        size = os.path.getsize(path)
     elif D["df"] is None:
         flash("Unggah berkas CSV uji terlebih dahulu.", "danger")
         return redirect(url_for("uji"))
@@ -987,7 +1199,23 @@ def uji_post():
     D["pending"] = pilih if pilih in ("IF", "LOF", "BOTH") else algos[-1]
     D["pending_file"] = (name, size) if path else None
     run_job(job_detect, algos, path, name, size, fpr, max_rows, cancelable=True)
-    return redirect(url_for("uji"))
+    return redirect(url_for("hasil"))
+
+
+@app.route("/sesi/reset", methods=["POST"])
+def sesi_reset():
+    """Kembali ke bawaan: berkas uji dan hasil dihapus dari memori, model kembali ke seed 42, semua baris.
+    Riwayat (folder runs/) dan Dasbor (hasil penelitian) tidak berubah."""
+    if JOB["state"] == "running":
+        flash("Masih ada proses yang berjalan. Tunggu sampai selesai.", "warning")
+        return redirect(url_for("hasil"))
+    hapus_file()
+    with LOCK:
+        SET["active"].clear()
+        SET["fpr"] = 0.05
+    flash("Sesi dikembalikan ke bawaan: berkas uji dan hasil dihapus dari memori, model kembali ke "
+          "IF_seed42 + LOF_seed42. Riwayat dan Dasbor tetap tersimpan.", "success")
+    return redirect(url_for("hasil"))
 
 
 @app.route("/hapus-file", methods=["POST"])
@@ -1007,7 +1235,7 @@ def result_frame():
         out["Label aktual"] = [label_bin(x) for x in base["labels"]]
         out["Jenis asli"] = base["labels"]
     for a, r in runs:
-        out[f"Prediksi {a}"] = np.where(r["pred"] == 1, "DDoS", "Normal")
+        out[f"Prediksi {a}"] = np.where(r["pred"] == 1, "Serangan", "Normal")
         out[f"Skor {a}"] = np.round(r["score"], 5)
     return out
 
@@ -1038,16 +1266,22 @@ def temuan_ringkas(fprs, algos):
     """Tiga kalimat temuan untuk layar. Uraian lengkapnya ada di laporan PDF."""
     out = []
     v = vonis(fprs)
-    if len(v) >= 2:
+    if len(v) >= 2 and v[0]["algo"] == v[1]["algo"]:
+        a, b = v[0], v[1]
+        out.append(f"{a['name']} unggul pada kedua target FPR: F1 {pctc(a['f1'], 2)} berbanding "
+                   f"{pctc(a['f1_lain'], 2)} pada FPR {pctc(a['fpr'], 0)}, dan {pctc(b['f1'], 2)} berbanding "
+                   f"{pctc(b['f1_lain'], 2)} pada FPR {pctc(b['fpr'], 0)}.")
+    elif len(v) >= 2:
         a, b = v[0], v[1]
         out.append(f"Pada target FPR {pctc(a['fpr'], 0)} {a['name']} unggul (F1 {pctc(a['f1'], 2)} berbanding "
                    f"{pctc(a['f1_lain'], 2)}), sedangkan pada {pctc(b['fpr'], 0)} {b['name']} yang unggul "
-                   f"(recall {pctc(b['recall'], 2)} berbanding {pctc(b['recall_lain'], 2)}).")
+                   f"(F1 {pctc(b['f1'], 2)} berbanding {pctc(b['f1_lain'], 2)}).")
     elif v:
         a = v[0]
         out.append(f"Pada target FPR {pctc(a['fpr'], 0)}, {a['name']} unggul dengan F1 {pctc(a['f1'], 2)} "
                    f"berbanding {pctc(a['f1_lain'], 2)}.")
     runs = ordered_runs()
+    cepat = None
     if len(runs) > 1:
         cepat = min(runs, key=lambda kv: kv[1]["t_pred"])
         lambat = max(runs, key=lambda kv: kv[1]["t_pred"])
@@ -1059,62 +1293,27 @@ def temuan_ringkas(fprs, algos):
     mac = [(a, m) for a, m in mac if m is not None]
     if len(mac) > 1:
         mac.sort(key=lambda x: -x[1])
-        out.append(f"Macro recall per jenis serangan berbeda jauh: {ALGO_NAME[mac[0][0]]} {pctc(mac[0][1], 2)} "
-                   f"berbanding {ALGO_NAME[mac[1][0]]} {pctc(mac[1][1], 2)}, sehingga keduanya saling melengkapi "
-                   f"sebagai penyaring awal dan pemeriksa lanjutan.")
+        kalimat = (f"Macro recall per jenis serangan: {ALGO_NAME[mac[0][0]]} {pctc(mac[0][1], 2)} "
+                   f"berbanding {ALGO_NAME[mac[1][0]]} {pctc(mac[1][1], 2)}")
+        if cepat is not None and cepat[0] != mac[0][0] and mac[0][1] - mac[1][1] >= 0.05:
+            kalimat += (f". Karena model yang lebih cepat ({ALGO_NAME[cepat[0]]}) berbeda dengan model yang lebih "
+                        f"teliti per jenis serangan ({ALGO_NAME[mac[0][0]]}), keduanya berpotensi saling melengkapi "
+                        f"sebagai penyaring awal dan pemeriksa lanjutan")
+        out.append(kalimat + ".")
     return out
 
 
 @app.route("/perbandingan")
 def perbandingan():
-    runs = ordered_runs()
-    if not runs:
-        return render_template("perbandingan.html", nav="perbandingan", ada=False)
-    algos = [a for a, _ in runs]
-    fprs = sorted(all_fprs(), reverse=True)
-    try:
-        shown = float(request.args.get("fpr", runs[0][1]["fpr"]))
-    except ValueError:
-        shown = runs[0][1]["fpr"]
-    if shown not in fprs:
-        shown = runs[0][1]["fpr"]
-    has_labels = runs[0][1]["labels"] is not None
-    ctx = {"nav": "perbandingan", "ada": True, "fname": D["fname"], "run_algos": algos, "fprs": fprs,
-           "shown": shown, "has_labels": has_labels, "min_n": core.MIN_TYPE_N,
-           "strips": [model_strip(D["runs"][a]["key"]) for a in algos],
-           "cols": kolom_hasil(fprs, algos), "n_rows": len(runs[0][1]["pred"]),
-           "sizes": {a: mbsize(model_size(D["runs"][a]["key"])) for a in algos},
-           "waktu": {a: D["runs"][a]["t_pred"] for a in algos},
-           "satu_model": len(algos) < 2}
-    seeds = {model_meta(D["runs"][a]["key"]).get("seed") for a in algos}
-    acuan = {model_meta(D["runs"][a]["key"]).get("n_train") for a in algos}
-    ctx["seed_mismatch"] = (", ".join(f"{ALGO_NAME[a]}: {model_meta(D['runs'][a]['key']).get('seed')}" for a in algos)
-                            if len(seeds) > 1 else None)
-    ctx["acuan_mismatch"] = (", ".join(f"{ALGO_NAME[a]}: {fmt(model_meta(D['runs'][a]['key']).get('n_train') or 0)}"
-                                       for a in algos) if len(acuan) > 1 else None)
-    if has_labels:
-        ctx["cols"] = kolom_hasil(fprs, algos, isi=True)
-        ctx["baris"] = BARIS_METRIK
-        ctx["cms"] = [{"algo": a, "name": ALGO_NAME[a], "color": ALGO_COLOR[a],
-                       "cm": cm_view(D["runs"][a]["by_fpr"][shown]["cm"], ALGO_NAME[a])} for a in algos]
-        allt = {}
-        for a in algos:
-            per = D["runs"][a]["by_fpr"][shown]["per"]
-            for jenis, row in per.iterrows():
-                allt.setdefault(jenis, {"n": int(row["n"]), "vals": {}})["vals"][a] = float(row["Recall"])
-        ctx["types"] = [{"jenis": j, "n": v["n"], "vals": {a: v["vals"].get(a) for a in algos},
-                         "cukup": v["n"] >= core.MIN_TYPE_N}
-                        for j, v in sorted(allt.items(), key=lambda kv: -kv[1]["n"])]
-        ctx["macro"] = {a: nilai(a, shown, "Macro_Recall_Mayor") for a in algos}
-        ctx["temuan"] = temuan_ringkas(fprs, algos)
-    return render_template("perbandingan.html", **ctx)
+    """Alamat lama: perbandingan kini berada di tab Evaluasi pada Hasil deteksi."""
+    return redirect(url_for("hasil", tab="evaluasi", **request.args))
 
 
 # ============================================================================ laporan PDF perbandingan
 PDF_SIZE = (8.27, 11.69)                      # A4 tegak
 PDF_INK, PDF_MUTED, PDF_LINE = "#12264a", "#5a6b88", "#d8e2ef"
 PDF_SOFT, PDF_RED, PDF_GREEN = "#eef4fc", "#d93a40", "#2f9e68"
-PDF_COLOR = {"IF": "#2670d4", "LOF": "#2f9e68"}
+PDF_COLOR = {"IF": "#2670d4", "LOF": "#7c4dbd"}
 L, R = 0.085, 0.915                           # batas kiri dan kanan isi halaman
 
 
@@ -1159,7 +1358,7 @@ def _simpulan(items):
     """Kesimpulan ringkas dalam bahasa sehari-hari."""
     out = []
     n = len(items[0]["r"]["pred"])
-    out.append(f"Sebanyak {fmt(n)} catatan lalu lintas jaringan (flow) diperiksa oleh "
+    out.append(f"Sebanyak {fmt(n)} catatan lalu lintas jaringan (aliran data) diperiksa oleh "
                f"{' dan '.join(x['name'] for x in items)} pada berkas uji yang sama.")
     if len(items) > 1:
         best = max(items, key=lambda x: x["r"]["metrics"]["F1"])
@@ -1197,7 +1396,7 @@ def laporan_pdf(items):
 
         y = 0.755
         _pdf_box(fig, y + 0.018, 0.105)
-        info = [("Berkas uji", D["fname"] or "-"), ("Jumlah flow diperiksa", f"{fmt(n)} flow"),
+        info = [("Berkas uji", D["fname"] or "-"), ("Jumlah aliran data diperiksa", f"{fmt(n)} aliran"),
                 ("Model dibandingkan", " vs ".join(f"{x['name']} ({x['r']['key']})" for x in items)),
                 ("Tanggal laporan", tanggal)]
         for k, v in info:
@@ -1222,20 +1421,20 @@ def laporan_pdf(items):
         fig, y = _pdf_page(pdf, "Arti Istilah yang Dipakai",
                            "Dibaca dulu supaya angka di halaman berikutnya tidak disalahartikan.")
         istilah = [
-            ("Flow", "Satu catatan lalu lintas antara dua komputer, berisi ringkasan seperti lama hubungan, "
-                     "jumlah paket, dan ukuran data. Satu flow adalah satu baris data."),
-            ("Accuracy", "Berapa persen keputusan model yang benar dari seluruh flow. Angka ini bisa menyesatkan "
+            ("Aliran data (flow)", "Satu catatan lalu lintas antara dua komputer, berisi ringkasan seperti lama hubungan, "
+                     "jumlah paket, dan ukuran data. Satu aliran data adalah satu baris data."),
+            ("Accuracy", "Berapa persen keputusan model yang benar dari seluruh aliran data. Angka ini bisa menyesatkan "
                          "bila jumlah serangan dan lalu lintas normal timpang."),
-            ("Precision", "Dari semua flow yang dituduh serangan, berapa persen yang memang benar serangan. "
+            ("Precision", "Dari semua aliran data yang dituduh serangan, berapa persen yang memang benar serangan. "
                           "Precision rendah berarti petugas sering diganggu alarm palsu."),
             ("Recall", "Dari semua serangan yang sebenarnya ada, berapa persen yang berhasil tertangkap. "
                        "Recall rendah berarti banyak serangan lolos tanpa ketahuan."),
             ("F1-Score", "Gabungan Precision dan Recall menjadi satu angka. Dipakai ketika keduanya sama penting."),
             ("Alarm palsu", "Lalu lintas normal yang dikira serangan. Istilah teknisnya False Positive (FP)."),
             ("Serangan lolos", "Serangan yang dikira normal sehingga tidak terdeteksi. Istilahnya False Negative (FN)."),
-            ("Ambang (threshold)", "Batas nilai kecurigaan. Flow dengan nilai di atas ambang dinyatakan serangan. "
+            ("Ambang (threshold)", "Batas nilai kecurigaan. Aliran data dengan nilai di atas ambang dinyatakan serangan. "
                                    "Ambang diambil dari target alarm palsu yang ditetapkan saat model dibuat."),
-            ("ROC-AUC", "Peluang sebuah flow serangan mendapat nilai kecurigaan lebih tinggi daripada flow normal "
+            ("ROC-AUC", "Peluang sebuah aliran serangan mendapat nilai kecurigaan lebih tinggi daripada aliran normal "
                         "yang diambil acak. Bukan persentase kebenaran."),
         ]
         for nama, arti in istilah:
@@ -1273,8 +1472,8 @@ def laporan_pdf(items):
         baris = []
         for lab, k in zip(labels, keys):
             baris.append([lab] + [f"{dec(x['r']['metrics'][k])}  ({pctc(x['r']['metrics'][k])})" for x in items])
-        baris.append(["Alarm palsu"] + [f"{fmt(x['r']['metrics']['FP'])} flow" for x in items])
-        baris.append(["Serangan lolos"] + [f"{fmt(x['r']['metrics']['FN'])} flow" for x in items])
+        baris.append(["Alarm palsu"] + [f"{fmt(x['r']['metrics']['FP'])} aliran" for x in items])
+        baris.append(["Serangan lolos"] + [f"{fmt(x['r']['metrics']['FN'])} aliran" for x in items])
         baris.append(["Waktu memeriksa"] + [f"{dec(x['r']['t_pred'], 1)} detik" for x in items])
         baris.append(["Ambang dipakai"] + [f"{dec(x['r']['thr'], 4)}" for x in items])
         colx = [L, L + 0.40, L + 0.66]
@@ -1339,7 +1538,7 @@ def laporan_pdf(items):
             for b, v in zip(bars, vals):
                 ax.text(b.get_x() + b.get_width() / 2, v, fmt(v), ha="center", va="bottom", size=8, color=PDF_INK)
         ax.set_xticks(pos, kat, size=9.5)
-        ax.set_title("Jumlah flow menurut hasil", size=10.5, weight="bold", color=PDF_INK)
+        ax.set_title("Jumlah aliran data menurut hasil", size=10.5, weight="bold", color=PDF_INK)
         ax.legend(frameon=False, fontsize=8.5)
         ax.spines[["top", "right"]].set_visible(False)
         ax.spines[["left", "bottom"]].set_color(PDF_LINE)
@@ -1365,7 +1564,7 @@ def laporan_pdf(items):
 
         y = 0.51
         y = _pdf_bullets(fig, y, [
-            "Grafik kiri menunjukkan berapa banyak flow yang dinyatakan normal dan berapa yang dinyatakan serangan "
+            "Grafik kiri menunjukkan berapa banyak aliran data yang dinyatakan normal dan berapa yang dinyatakan serangan "
             "oleh masing-masing model pada berkas yang sama.",
             "Grafik kanan membandingkan lama pemeriksaan. Isolation Forest menelusuri sekumpulan pohon keputusan "
             "dengan biaya tetap, sedangkan Local Outlier Factor mengukur jarak ke seluruh data acuan yang "
@@ -1392,7 +1591,7 @@ def laporan_pdf(items):
                 bars = ax.barh(yy + i * h - 0.4 + h / 2, vals, h * 0.85, label=x["name"], color=PDF_COLOR[x["algo"]])
                 for b, v in zip(bars, vals):
                     ax.text(v + 0.012, b.get_y() + b.get_height() / 2, dec(v, 2), va="center", size=7.5, color=PDF_INK)
-            ax.set_yticks(yy, [f"{k}\n({fmt(per_all[k]['n'])} flow)" for k in names], size=8)
+            ax.set_yticks(yy, [f"{k}\n({fmt(per_all[k]['n'])} aliran)" for k in names], size=8)
             ax.set_xlim(0, 1.1)
             ax.set_xlabel("Bagian serangan jenis ini yang berhasil tertangkap", size=9, color=PDF_MUTED)
             ax.legend(frameon=False, ncol=len(items), loc="upper center", bbox_to_anchor=(0.5, 1.07), fontsize=9)
@@ -1404,7 +1603,7 @@ def laporan_pdf(items):
             y = 0.40
             y = _pdf_bullets(fig, y, [
                 "Nilai 1,00 berarti seluruh serangan jenis itu tertangkap; 0,00 berarti semuanya lolos.",
-                f"Jenis dengan contoh kurang dari {core.MIN_TYPE_N} flow tidak dapat dijadikan kesimpulan karena "
+                f"Jenis dengan contoh kurang dari {core.MIN_TYPE_N} aliran tidak dapat dijadikan kesimpulan karena "
                 "jumlah datanya terlalu sedikit.",
                 "Jenis dengan nilai rendah adalah celah yang perlu diperhatikan, meskipun angka keseluruhan "
                 "model terlihat bagus.",
@@ -1450,12 +1649,19 @@ def laporan_unduh():
 # ============================================================================ halaman: Pengaturan
 @app.route("/pengaturan", methods=["GET", "POST"])
 def pengaturan():
-    """Hanya memperlihatkan aturan tiap model tersimpan. Model aktif dipilih di halaman Uji Model."""
+    """Alamat lama: diarahkan ke halaman Model."""
     if request.method == "POST":
+        return model()
+    return redirect(url_for("model"))
+
+
+@app.route("/model", methods=["GET", "POST"])
+def model():
+    """Konfigurasi sistem di belakang layar: model aktif, berkas model tersimpan, fitur, dan sesi."""
+    if request.method == "POST":                                       # alamat lama tombol sesi
         if request.form.get("aksi") == "reset":
-            hapus_file()
-            flash("Berkas uji dan hasil deteksi dihapus dari memori.", "success")
-        return redirect(url_for("pengaturan"))
+            return sesi_reset()
+        return redirect(url_for("model"))
     besar = acuan_terbesar()
     fprs = sorted(fpr_options(), reverse=True)
     rows = []
@@ -1474,10 +1680,36 @@ def pengaturan():
                      "seed": m.get("seed"), "n_train": m.get("n_train") or 0, "par": par,
                      "prep": PREP_LABEL.get(m.get("preprocess"), m.get("preprocess")),
                      "n_features": m.get("n_features"), "size": mbsize(model_size(k)),
-                     "thr": [thr.get(f) for f in fprs], "kecil": (m.get("n_train") or 0) < besar})
+                     "thr": [thr.get(f) for f in fprs], "kecil": (m.get("n_train") or 0) < besar,
+                     "aktif": k in (active_key("IF"), active_key("LOF"))})
     rows.sort(key=lambda r: (r.get("algo") or "zz", -(r.get("n_train") or 0), r["key"]))
-    return render_template("pengaturan.html", nav="pengaturan", rows=rows, fprs=fprs, acuan_besar=besar,
-                           n_kecil=sum(1 for r in rows if r.get("kecil")))
+    aktif = []
+    for a in ("IF", "LOF"):
+        k = active_key(a)
+        if not k:
+            continue
+        m = model_meta(k)
+        p = m.get("params") or {}
+        thr = {float(f): v for f, v in (m.get("thresholds") or [])}
+        if a == "IF":
+            spec = [("Jumlah pohon", fmt(p.get("n_estimators", 0))), ("Sampel per pohon", fmt(p.get("max_samples", 0))),
+                    ("Porsi fitur", dec(p.get("max_features", 0), 1))]
+        else:
+            spec = [("Jumlah tetangga (k)", fmt(p.get("n_neighbors", 0))), ("Mode", "novelty")]
+        spec += [("Praproses", PREP_LABEL.get(m.get("preprocess"), m.get("preprocess"))),
+                 ("Ambang " + " / ".join(f"FPR {pctc(f, 0)}" for f in fprs), " / ".join(dec(thr.get(f), 4) for f in fprs if thr.get(f) is not None)),
+                 ("Data acuan", f"{fmt(m.get('n_train') or 0)} aliran normal"), ("Dibuat", m.get("created") or "-")]
+        aktif.append({"algo": a, "name": ALGO_NAME[a], "key": k, "size": mbsize(model_size(k)), "spec": spec})
+    feats = []
+    for a in ("IF", "LOF"):
+        k = active_key(a)
+        if k:
+            feats = model_meta(k).get("features") or []
+            break
+    n_eksperimen = sum(1 for r in rows if r.get("kecil"))
+    return render_template("model.html", nav="model", rows=rows, fprs=fprs, acuan_besar=besar, aktif=aktif,
+                           features=feats, n_kecil=n_eksperimen, n_model=len(rows),
+                           dibuang=["Destination_Port", "Fwd_URG_Flags", "Bwd_URG_Flags", "CWE_Flag_Count"])
 
 
 # ============================================================================ halaman: Riwayat
@@ -1485,11 +1717,19 @@ def _rec_view(rec):
     algos = rec.get("algos", {})
     urut = [a for a in ("IF", "LOF") if a in algos]
     f = str(rec.get("fpr_shown"))
-    f1 = {}
+    f1 = {"IF": None, "LOF": None}        # riwayat satu algoritma tetap punya kedua kunci
     for a in urut:
         mm = (algos[a]["by_fpr"].get(f) or {}).get("metrics")
         f1[a] = None if not mm else mm.get("F1")
-    return {"id": rec["id"], "created": rec.get("created", ""), "fname": rec.get("fname", ""),
+    detail = {"id": rec["id"], "created": rec.get("created", ""), "fname": rec.get("fname", ""),
+              "n_rows": fmt(rec.get("n_rows", 0)), "fpr": pctc(rec.get("fpr_shown", 0), 0), "algos": []}
+    for a in urut:
+        mm = (algos[a]["by_fpr"].get(f) or {}).get("metrics") or {}
+        detail["algos"].append({"algo": a, "name": ALGO_NAME[a], "key": algos[a]["key"], "color": ALGO_COLOR[a],
+                                "acuan": fmt(algos[a].get("n_train") or 0), "t": dtk(algos[a].get("t_pred") or 0),
+                                "m": [[lbl, (pctc(mm[k], 2) if mm.get(k) is not None else "—"),
+                                       (mm.get(k) or 0)] for lbl, k in METRIK_UTAMA]})
+    return {"id": rec["id"], "created": rec.get("created", ""), "fname": rec.get("fname", ""), "detail": detail,
             "model_txt": " + ".join(algos[a]["key"] for a in urut),
             "acuan": max((algos[a].get("n_train") or 0) for a in urut) if urut else 0,
             "ambang": " & ".join(pctc(x, 0) for x in sorted(rec.get("fprs", []), reverse=True)),
@@ -1522,6 +1762,8 @@ def riwayat():
         banding = {"baris": baris, "n": len(sub)}
     return render_template("riwayat.html", nav="riwayat", views=views, pilih=pilih, banding=banding,
                            total=len(views), ukuran=mbsize(riwayat_ukuran()),
+                           total_aliran=sum(v["n_rows"] for v in views),
+                           n_utama=sum(1 for v in views if len(v["algos"]) == 2 and not v["kecil"]),
                            n_berkas=len({v["fname"] for v in views}))
 
 
@@ -1534,7 +1776,7 @@ def riwayat_lihat(rid):
         return redirect(url_for("riwayat"))
     flash(f"Riwayat {rec['created']} dimuat: {rec['fname']}. Berkas CSV-nya tidak ikut tersimpan, "
           f"jadi pengujian ulang membutuhkan unggahan baru.", "success")
-    return redirect(url_for("uji"))
+    return redirect(url_for("hasil"))
 
 
 @app.route("/riwayat/hapus/<rid>", methods=["POST"])

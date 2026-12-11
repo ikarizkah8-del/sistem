@@ -1,128 +1,107 @@
-{% extends "base.html" %}{% from "_icons.html" import ic %}
-{% block pagetitle %}Dashboard — DDoS Detection{% endblock %}
-{% block title %}Dashboard{% endblock %}
-{% block sub %}Kesimpulan bergantung pada ambang batas: ringkasan kedua algoritma pada tiap target alarm palsu.{% endblock %}
+{% extends "base.html" %}{% from "_icons.html" import ic %}{% from "_widgets.html" import confusion, komparasi, qtip, arti_metrik with context %}
+{% block pagetitle %}Dasbor — Deteksi DDoS{% endblock %}
+{% block title %}Dasbor{% endblock %}
+{% block sub %}Perbandingan Isolation Forest dan Local Outlier Factor &mdash; hasil penelitian, tidak berubah saat berkas baru diunggah.{% endblock %}
 {% block content %}
 
-{% with caption = 'Model aktif' %}{% include "_strip.html" %}{% endwith %}
-
 {% if not ada %}
-<div class="panel gap-top">
-  <div class="empty">{{ ic('detect') }}Belum ada hasil pengujian pada sesi ini.<br>
-    Unggah berkas uji di halaman Uji Model, atau buka kembali hasil lama di Riwayat.
-    <div class="mt-2">
-      <a class="btn btn-primary btn-sm" href="{{ url_for('uji') }}">{{ ic('play') }} Ke Uji Model</a>
-      <a class="btn btn-outline btn-sm" href="{{ url_for('riwayat') }}">{{ ic('clock') }} Lihat Riwayat</a>
-    </div>
-  </div>
-</div>
+<div class="panel"><div class="empty">{{ ic('detect') }}Hasil penelitian belum tersedia.<br>
+  Jalankan pengujian <b>Keduanya (IF + LOF)</b> dengan model seed 42 pada berkas uji lengkap di halaman Deteksi.
+  Hasil itu akan menjadi isi tetap Dasbor.
+  <div class="mt-2"><a class="btn btn-primary btn-sm" href="{{ url_for('uji') }}">{{ ic('play') }} Ke Deteksi</a></div></div></div>
 {% else %}
 
-<div class="panel gap-top">
-  <div class="ptitle-row">
-    <h2>Mana yang lebih unggul</h2>
-    <span class="small muted">jawabannya berbeda di tiap ambang batas</span>
+<div class="panel lastrun" style="padding:12px 18px">
+  <div class="small"><span class="badge ok">Hasil penelitian</span>&nbsp;
+    <b>{{ rec.fname }}</b> &middot; {{ rec.n_rows|fmt }} aliran data{% if lc %} ({{ lc.normal|fmt }} normal &middot; {{ lc.serangan|fmt }} serangan){% endif %}
+    &middot; model <b>{{ keys }}</b> &middot; data acuan {{ acuan|fmt }}</div>
+  <div class="seg" data-fprseg>
+    {% for f in fprs %}<a class="{{ 'on' if f == utama }}" data-fpr="{{ f }}">FPR {{ f|pctc(0) }}{{ ' (utama)' if f == 0.05 }}</a>{% endfor %}
   </div>
-  {% if not has_labels %}
-  <div class="empty">{{ ic('info') }}Berkas uji tidak punya kolom <code>Label</code>, jadi keunggulan model tidak dapat dinilai.</div>
-  {% elif not vonis %}
-  <div class="empty">{{ ic('info') }}Perbandingan memerlukan kedua model pada berkas yang sama.
-    Pilih <b>Keduanya (IF + LOF)</b> di halaman Uji Model.</div>
-  {% else %}
-  <div class="row cols-2">
-    {% for v in vonis %}
-    <div class="vonis {{ v.algo|lower }}">
-      <div class="vo-t">Target FPR {{ v.fpr|pctc(0) }}</div>
-      <div class="vo-n">{{ v.name }}</div>
-      <div class="vo-a">F1 {{ v.f1|pctc(2) }} &nbsp;vs&nbsp; {{ v.f1_lain|pctc(2) }}
-        <span class="muted">&middot; recall {{ v.recall|pctc(2) }} vs {{ v.recall_lain|pctc(2) }}</span></div>
-      <div class="vo-b">{{ v.fn|fmt }} serangan lolos dari {{ v.n_att|fmt }} flow serangan.</div>
+</div>
+
+<div class="panel gap-top">
+  <div class="ptitle-row"><h2 class="rowflex">Perbandingan kinerja {% call qtip('Arti metrik') %}{{ arti_metrik() }}{% endcall %}</h2>
+    <span class="small muted">metrik utama sesuai rumusan masalah</span></div>
+  {% for f in fprs %}<div class="fprset" data-fpr="{{ f }}" {{ '' if f == utama else 'hidden' }}>{{ komparasi(kom[f], algos) }}</div>{% endfor %}
+  <div class="legend-note">{{ ic('info') }}<span><b>{{ ALGO_NAME[akurat] }}</b> lebih tepat mendeteksi serangan, sedangkan
+    <b>{{ ALGO_NAME[cepat] }}</b> &plusmn;{{ kali|dec(0) }}&times; lebih cepat dan berkas modelnya lebih ringan
+    ({{ sizes[cepat] }} vs {{ sizes[akurat] }}).</span></div>
+</div>
+
+<div class="panel gap-top">
+  <div class="ptitle-row"><h2>Confusion matrix</h2><span class="small muted">arahkan kursor ke ikon <span class="qi">?</span> untuk melihat rumus</span></div>
+  {% for f in fprs %}
+  <div class="fprset row cols-2" data-fpr="{{ f }}" {{ '' if f == utama else 'hidden' }}>
+    {% for c in cms[f] %}{% set cm = c.cm.cells %}{% set m = c.m %}
+    <div>
+      <div class="sub-title rowflex" style="color:{{ c.color }};justify-content:space-between">{{ c.name }}
+        {% call qtip('Cara membaca · ' ~ c.name ~ ' · FPR ' ~ (f|pctc(0)), right=loop.last) %}
+        <table>
+          <tr><td><b>Accuracy</b></td><td>(TP + TN) / total<br><small>{{ (cm[1][1].v + cm[0][0].v)|fmt }} / {{ c.cm.total|fmt }}</small></td><td class="r">{{ m.Accuracy|pctc(2) }}</td></tr>
+          <tr><td><b>Precision</b></td><td>TP / (TP + FP)<br><small>{{ cm[1][1].v|fmt }} / {{ (cm[1][1].v + cm[0][1].v)|fmt }}</small></td><td class="r">{{ m.Precision|pctc(2) }}</td></tr>
+          <tr><td><b>Recall</b></td><td>TP / (TP + FN)<br><small>{{ cm[1][1].v|fmt }} / {{ (cm[1][1].v + cm[1][0].v)|fmt }}</small></td><td class="r">{{ m.Recall|pctc(2) }}</td></tr>
+          <tr><td><b>F1-Score</b></td><td>2 &middot; P &middot; R / (P + R)</td><td class="r">{{ m.F1|pctc(2) }}</td></tr>
+        </table>
+        <small>TP = serangan tertangkap &middot; FN = serangan lolos &middot; FP = alarm palsu &middot; TN = normal benar</small>
+        {% endcall %}</div>
+      {{ confusion(c.cm) }}
     </div>
     {% endfor %}
   </div>
-  {% endif %}
+  {% endfor %}
 </div>
 
-<div class="row cols-curve gap-top">
+<div class="row cols-2 gap-top">
   <div class="panel">
-    <div class="ptitle-row">
-      <h2>Recall terhadap FPR aktual</h2>
-      <div class="rowflex">
-        {% for a in run_algos %}<span class="lg-item"><i class="dot {{ a|lower }}"></i>{{ a }}</span>{% endfor %}
-      </div>
-    </div>
-    {% if curve %}
-      <div class="chartbox">{{ curve|safe }}</div>
-      <div class="legend-note">{{ ic('info') }}<span>Bulatan adalah titik operasi tiap target FPR. Garis di antaranya
-        dihitung dari skor anomali yang sama, jadi seluruh kurva berasal dari satu kali pengujian.</span></div>
-    {% else %}
-      <div class="empty">{{ ic('info') }}Kurva memerlukan kolom <code>Label</code> pada berkas uji.</div>
-    {% endif %}
+    <div class="ptitle-row"><h2 class="rowflex">Recall terhadap FPR {% call qtip('Membaca grafik ini') %}Makin ketat batas alarm palsu (FPR),
+      makin banyak serangan yang lolos. Titik menunjukkan ambang FPR 5% dan 1%; arahkan kursor ke titik untuk melihat angkanya.{% endcall %}</h2></div>
+    <div class="chartbox">{{ curve|safe }}</div>
   </div>
-
-  <div>
-    <div class="panel">
-      <div class="ptitle-row"><h2>Kecepatan deteksi</h2></div>
-      {% for s in speed %}
-      <div class="mini">
-        <div class="mi-l">{{ s.name }}</div>
-        <div class="trk"><i style="width:{{ (s.frac * 100)|round(1) }}%;background:{{ s.color }}"></i></div>
-        <div class="mi-v">{{ s.t|dtk }}</div>
-      </div>
+  <div class="panel">
+    <div class="ptitle-row"><h2 class="rowflex">Recall per jenis serangan {% call qtip('Membaca tabel ini', right=true) %}Porsi serangan tiap jenis yang tertangkap.
+      Jenis dengan sampel uji di bawah {{ min_n }} aliran ditampilkan, tetapi tidak dijadikan kesimpulan.{% endcall %}</h2></div>
+    {% for f in fprs %}
+    <table class="tbl roomy fprset" data-fpr="{{ f }}" {{ '' if f == utama else 'hidden' }}>
+      <thead><tr><th>Jenis</th><th class="num">Uji</th>{% for a in algos %}<th class="num">{{ a }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for t in types[f] %}
+      <tr class="{{ '' if t.cukup else 'muted' }}"><td>{{ t.jenis }}{% if not t.cukup %} <small>(&lt; {{ min_n }})</small>{% endif %}</td><td class="num">{{ t.n|fmt }}</td>
+        {% for a in algos %}{% set rv = t.vals[a] %}<td class="num">{% if rv is not none %}{{ rv|pctc(2) }}{% else %}&ndash;{% endif %}</td>{% endfor %}</tr>
       {% endfor %}
-      <div class="small muted mt-1">Hanya waktu menghitung skor, di luar pembacaan berkas CSV.</div>
-    </div>
-
-    {% if has_labels and macro %}
-    <div class="panel gap-top">
-      <div class="ptitle-row"><h2>Macro recall per jenis</h2></div>
-      <div class="small muted mb-2">rata-rata jenis serangan dengan &ge; {{ 200 }} sampel uji</div>
-      {% for m in macro %}
-      <div class="mini">
-        <div class="mi-l">{{ m.name }}</div>
-        <div class="trk"><i style="width:{{ ((m.v or 0) * 100)|round(1) }}%;background:{{ m.color }}"></i></div>
-        <div class="mi-v">{% if m.v is not none %}{{ m.v|pctc(2) }}{% else %}&mdash;{% endif %}</div>
-      </div>
-      {% endfor %}
-    </div>
-    {% endif %}
+      <tr class="sumrow"><td><b>Macro recall</b></td><td></td>
+        {% for a in algos %}{% set mv = macro[f][a] %}<td class="num"><b>{% if mv is not none %}{{ mv|pctc(2) }}{% else %}&mdash;{% endif %}</b></td>{% endfor %}</tr>
+      </tbody>
+    </table>
+    {% endfor %}
   </div>
 </div>
 
-{% if has_labels %}
-<div class="panel gap-top">
-  <div class="ptitle-row">
-    <h2>Angka lengkap pada seluruh ambang</h2>
-    <span class="small muted">satu kali uji menghasilkan seluruh kolom</span>
-  </div>
-  <table class="tbl roomy quad">
-    <thead><tr><th>Metrik</th>{% for c in cols %}<th class="num">{{ c.label }}</th>{% endfor %}</tr></thead>
-    <tbody>
-      {% for b in baris %}
-      <tr class="{{ 'tetap' if b.tetap }}">
-        <td>{{ b.label }}{% if b.tetap %} <small class="muted">tidak bergantung ambang</small>{% endif %}</td>
-        {% for c in cols %}
-          {% set v = c.vals[b.key] %}
-          <td class="num">{% if v is not none %}{{ v|pctc(2) }}{% else %}&mdash;{% endif %}</td>
-        {% endfor %}
-      </tr>
-      {% endfor %}
-      <tr class="tetap">
-        <td>Waktu prediksi <small class="muted">satu kali skoring</small></td>
-        {% for c in cols %}<td class="num">{{ speed|selectattr('algo','equalto',c.algo)|map(attribute='t')|first|dtk }}</td>{% endfor %}
-      </tr>
-    </tbody>
-  </table>
-  <div class="legend-note">{{ ic('info') }}<span><b>ROC-AUC dan PR-AUC tidak bergantung ambang</b> karena dihitung
-    langsung dari skor anomali, sehingga nilainya sama pada seluruh kolom. Confusion matrix dan recall per jenis
-    serangan ada di <a href="{{ url_for('perbandingan') }}">Perbandingan Model</a>.</span></div>
-</div>
-{% endif %}
-
-<div class="small muted mt-2">
-  Berkas uji: <b>{{ fname or '—' }}</b> &middot; {{ n_rows|fmt }} flow diperiksa{% if sampled %}
-  (sampel dari {{ n_file|fmt }}){% endif %} &middot; rincian per flow ada di
-  <a href="{{ url_for('uji') }}">Uji Model</a>.
-</div>
+<details class="acc">
+  <summary><span class="ibox">{{ ic('database') }}</span>Data penelitian dan kestabilan
+    <span class="s">pembagian data &middot; hasil 5 seed (pendukung)</span><span class="chev"></span></summary>
+  <div class="ab"><div class="row cols-2">
+    <div>
+      <div class="sub-title">Pembagian data</div>
+      <table class="tbl roomy"><thead><tr><th>Himpunan</th><th class="num">Normal</th><th class="num">Serangan</th><th class="num">Total</th></tr></thead><tbody>
+        {% if info.berkas_latih %}{% set bl = info.berkas_latih %}
+        <tr><td>Berkas latih</td><td class="num">{{ bl.normal|fmt }}</td><td class="num">{{ bl.serangan|fmt }}</td><td class="num">{{ (bl.normal + bl.serangan)|fmt }}</td></tr>{% endif %}
+        <tr class="sumrow"><td><b>Data acuan</b> (dipakai melatih)</td><td class="num"><b>{{ acuan|fmt }}</b></td><td class="num">0</td><td class="num">{{ acuan|fmt }}</td></tr>
+        {% if lc %}<tr><td>Berkas uji</td><td class="num">{{ lc.normal|fmt }}</td><td class="num">{{ lc.serangan|fmt }}</td><td class="num">{{ lc.total|fmt }}</td></tr>{% endif %}
+      </tbody></table>
+      <div class="small muted mt-2">Model hanya belajar dari trafik normal; label hanya untuk menilai hasil.{% if info.dataset %} Sumber: {{ info.dataset }}.{% endif %}</div>
+    </div>
+    <div>
+      <div class="sub-title">Kestabilan antar-seed</div>
+      {% if info.kestabilan_rows %}
+      <table class="tbl roomy"><thead><tr><th>Metrik (FPR 5%)</th><th class="num">Isolation Forest</th><th class="num">LOF</th></tr></thead><tbody>
+        {% for r in info.kestabilan_rows %}<tr><td>{{ r.label }}</td><td class="num">{{ r.IF }}</td><td class="num">{{ r.LOF }}</td></tr>{% endfor %}
+      </tbody></table>
+      <div class="small muted mt-2">{{ info.kestabilan.catatan }} IF stabil antar-seed; kinerja LOF lebih bergantung pada
+        banyaknya data acuan. Hasil utama di atas memakai seed {{ seed }} yang ditetapkan sejak awal.</div>
+      {% else %}<div class="empty">Data kestabilan belum tersedia.</div>{% endif %}
+    </div>
+  </div></div>
+</details>
 {% endif %}
 {% endblock %}

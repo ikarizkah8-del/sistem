@@ -1,0 +1,2 @@
+sistem_deteksi_ddos/uploads/*.csv filter=lfs diff=lfs merge=lfs -text
+sistem_deteksi_ddos/models/LOF_seed42.joblib filter=lfs diff=lfs merge=lfs -text

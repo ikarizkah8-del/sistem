@@ -3,18 +3,21 @@
 <html lang="id">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{% block pagetitle %}DDoS Detection{% endblock %}</title>
+<title>{% block pagetitle %}Deteksi DDoS{% endblock %}</title>
 <link href="{{ url_for('static', filename='style.css') }}" rel="stylesheet">
 </head>
 <body>
 <nav class="sidebar">
   <div class="brand">
     <span class="logo">{{ ic('shield-big') }}</span>
-    <div><div class="t1">DDoS Detection</div><div class="t2">Network Traffic Anomaly</div></div>
+    <div><div class="t1">Deteksi DDoS</div><div class="t2">Anomali Trafik Jaringan</div></div>
   </div>
   <div class="menu">
     {% for key, label, icon in NAV %}
     <a href="{{ url_for(key) }}" class="{{ 'active' if nav == key }}">{{ ic(icon) }}<span>{{ label }}</span></a>
+    {% if key == 'uji' and (nav in ('uji', 'hasil') or ADA_HASIL) %}
+    <a href="{{ url_for('hasil') }}" class="subm {{ 'active' if nav == 'hasil' }}"><span>Hasil deteksi</span></a>
+    {% endif %}
     {% endfor %}
   </div>
   <div class="side-foot">
@@ -46,6 +49,8 @@
       <h1>{% block title %}{% endblock %}</h1>
       <div class="sub">{% block sub %}{% endblock %}</div>
     </div>
+    {% if PILL.ok %}<div class="tpill"><i></i>Model siap <b>{{ PILL.nama }}</b>{% if PILL.nf %} &middot; {{ PILL.nf }} fitur{% endif %}</div>
+    {% else %}<div class="tpill off"><i></i>Model belum tersedia</div>{% endif %}
   </div>
 
   <div class="flash">
@@ -58,7 +63,31 @@
   {% block content %}{% endblock %}
 </main>
 
+<div class="overlay" id="overlay" hidden></div>
 <script>
+/* Tab dalam satu halaman (tanpa muat ulang) */
+document.querySelectorAll('[data-tabs]').forEach(box=>{
+  const tabs=box.querySelectorAll('.tabsbar a[data-tab]'), panes=box.querySelectorAll('[data-pane]');
+  tabs.forEach(t=>t.addEventListener('click',()=>{
+    tabs.forEach(x=>x.classList.toggle('on',x===t));
+    panes.forEach(p=>p.hidden=p.dataset.pane!==t.dataset.tab);
+  }));
+});
+/* Pilihan FPR pada kartu komparasi */
+document.querySelectorAll('[data-fprseg]').forEach(seg=>{
+  const scope=document;   /* satu pilihan FPR mengatur seluruh isi halaman */
+  seg.querySelectorAll('a[data-fpr]').forEach(a=>a.addEventListener('click',()=>{
+    seg.querySelectorAll('a').forEach(x=>x.classList.toggle('on',x===a));
+    scope.querySelectorAll('.fprset').forEach(s=>s.hidden=s.dataset.fpr!==a.dataset.fpr);
+  }));
+});
+/* Popup (modal) dan panel geser (drawer) */
+const OV=document.getElementById('overlay');
+function bukaPanel(el){ if(!el) return; OV.hidden=false; el.hidden=false; }
+function tutupPanel(){ OV.hidden=true; document.querySelectorAll('.modal,.drawer').forEach(m=>m.hidden=true); }
+OV.addEventListener('click',tutupPanel);
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') tutupPanel(); });
+document.addEventListener('click',e=>{ if(e.target.closest('[data-close]')) tutupPanel(); });
 document.querySelectorAll('form[data-busy]').forEach(f=>f.addEventListener('submit',()=>{
   const b=f.querySelector('button[type=submit],button:not([type])'); if(b){setTimeout(()=>{b.disabled=true;b.dataset.old=b.innerHTML;b.innerHTML=f.dataset.busy;},0);}}));
 {% if JOB.state == 'running' %}

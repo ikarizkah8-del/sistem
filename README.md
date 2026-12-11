@@ -65,42 +65,28 @@ Lalu buka **http://127.0.0.1:5000** di peramban.
 
 ---
 
-## Berkas besar: dipindahkan lewat flashdisk
+## Berkas besar: dibawa lewat Git LFS
 
-GitHub menolak berkas di atas 100 MB, jadi dua jenis berkas **tidak ikut** di dalam repositori ini.
-Salin keduanya lewat flashdisk dari komputer asal, lalu letakkan **persis** di jalur berikut:
+CSV uji dan model `LOF_seed42.joblib` melebihi batas 100 MB GitHub, sehingga disimpan dengan **Git LFS**.
+Tidak perlu flashdisk, tetapi **Git LFS harus terpasang** sebelum `git clone`:
 
-| Berkas | Ukuran | Letakkan di | Wajib? |
-|---|---|---|---|
-| `test_sandbox_v3.csv` | 152,5 MB | `sistem_deteksi_ddos/uploads/` | ya, untuk menguji |
-| `LOF_seed42.joblib` | 311,0 MB | `sistem_deteksi_ddos/models/` | opsional |
-| `train_sandbox_v3.csv` | 355,7 MB | `sistem_deteksi_ddos/uploads/` | tidak |
+```
+git lfs install
+git clone https://github.com/ikarizkah8-del/sistem.git
+```
 
-### Langkah memindahkannya
+Jika repositori sudah terlanjur di-clone tanpa LFS, jalankan `git lfs pull` di dalam folder repositori.
 
-**Di komputer asal**
+| Berkas | Letak |
+|---|---|
+| `test_sandbox_v3.csv` | `sistem_deteksi_ddos/uploads/` |
+| `Wednesday-workingHours.pcap_ISCX_siap_uji.csv` | `sistem_deteksi_ddos/uploads/` |
+| `LOF_seed42.joblib` | `sistem_deteksi_ddos/models/` |
+| `contoh_uji.csv`, `kestabilan_5seed.csv` | `sistem_deteksi_ddos/data/` |
 
-1. Buka folder proyek, masuk ke `sistem_deteksi_ddos\uploads\`.
-2. Salin `test_sandbox_v3.csv` ke flashdisk.
-3. Masuk ke `sistem_deteksi_ddos\models\`, salin `LOF_seed42.joblib` ke flashdisk.
+`train_sandbox_v3.csv` tidak diperlukan: pengaman penolakan data latih memakai sidik jari
+`models/latih_train_sandbox_v3.fp.npz` yang sudah ada di repositori.
 
-**Di komputer tujuan**
-
-1. `git clone` repositori ini lebih dulu (langkah pemasangan di atas).
-2. Dari flashdisk, salin `test_sandbox_v3.csv` ke folder `sistem_deteksi_ddos\uploads\`.
-3. Salin `LOF_seed42.joblib` ke folder `sistem_deteksi_ddos\models\`.
-4. Jalankan aplikasi. Model yang baru disalin langsung muncul di halaman Pengaturan tanpa perlu diatur apa pun.
-
-**Penjelasan singkat**
-
-- `test_sandbox_v3.csv` adalah berkas yang diunggah ke halaman Uji Model. Tanpa berkas ini sistem tetap
-  berjalan, hanya saja Anda perlu menyiapkan CSV uji sendiri.
-- `LOF_seed42.joblib` adalah model LOF yang dilatih dari seluruh 326.127 baris trafik normal — model
-  inilah yang dipakai sebagai hasil utama pada naskah. Sembilan model lain sudah ikut di repositori.
-- `train_sandbox_v3.csv` **tidak perlu disalin**. Pengaman penolakan data latih bekerja dari berkas
-  sidik jari `models/latih_train_sandbox_v3.fp.npz` yang sudah ikut di repositori, bukan dari CSV-nya.
-
----
 
 ## Isi repositori
 
@@ -175,7 +161,7 @@ jumlahnya di bawah 200 baris sehingga tidak dijadikan dasar kesimpulan.
 
 ## Model tersimpan
 
-Sembilan model ikut di repositori; `LOF_seed42.joblib` dipindahkan lewat flashdisk karena ukurannya 311 MB.
+Sepuluh model ikut di repositori; `LOF_seed42.joblib` dibawa lewat Git LFS karena ukurannya besar.
 
 | Model | Seed | Data acuan | Parameter |
 |---|---|---|---|
@@ -184,7 +170,7 @@ Sembilan model ikut di repositori; `LOF_seed42.joblib` dipindahkan lewat flashdi
 | `IF_seed99` | 99 | 19.705 | 300 pohon · max_features 0,5 |
 | `IF_seed123` | 123 | 19.709 | 300 pohon · max_features 1,0 |
 | `IF_seed2024` | 2024 | 19.685 | 300 pohon · max_features 1,0 |
-| `LOF_seed42` *(flashdisk)* | 42 | 326.127 | k = 50 |
+| `LOF_seed42` *(LFS)* | 42 | 326.127 | k = 50 |
 | `LOF_seed7` | 7 | 19.686 | k = 10 |
 | `LOF_seed99` | 99 | 19.705 | k = 50 |
 | `LOF_seed123` | 123 | 19.709 | k = 50 |
